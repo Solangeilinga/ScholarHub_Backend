@@ -67,6 +67,7 @@ const corsOptions = {
     if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ''))) {
       return callback(null, true);
     }
+    logger.error(`Origine CORS refusée: ${origin || '(absente)'}`);
     return callback(new Error('Origine non autorisée par la politique CORS'));
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
