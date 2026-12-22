@@ -15,51 +15,90 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  notifications:
+  deadlines:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 8 * * *'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
-      - name: Validate automation secret
+      - name: Start and monitor deadline reminders
         env:
           SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+          ENDPOINT: deadlines
         run: |
-          if [ -z "$SCRAPER_CRON_SECRET" ]; then
-            echo "::error::GitHub secret SCRAPER_CRON_SECRET is not configured."
-            exit 1
-          fi
+          if [ -z "$SCRAPER_CRON_SECRET" ]; then echo "::error::SCRAPER_CRON_SECRET missing"; exit 1; fi
+          start=$(curl --fail-with-body --show-error --silent --max-time 60 -X POST \
+            -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" -d '{}' \
+            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/$ENDPOINT")
+          echo "$start"
+          run_id=$(echo "$start" | jq -r '.runId // empty')
+          if [ -z "$run_id" ]; then echo "::error::No run ID returned"; exit 1; fi
+          for attempt in $(seq 1 120); do
+            status=$(curl --fail-with-body --show-error --silent --max-time 45 \
+              -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+              "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/job-status?runId=$run_id")
+            state=$(echo "$status" | jq -r '.status.state // "UNKNOWN"')
+            echo "Deadline reminders: $state ($attempt/120)"
+            if [ "$state" = "SUCCEEDED" ]; then exit 0; fi
+            if [ "$state" = "FAILED" ]; then echo "$status"; exit 1; fi
+            if [ "$state" != "RUNNING" ]; then echo "$status"; exit 1; fi
+            sleep 15
+          done
+          echo "::error::Deadline reminders timed out"; exit 1
 
-      - name: Send deadline reminders
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 8 * * *'
+  new-scholarships:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '19 9 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Start and monitor new scholarship notifications
         env:
           SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
         run: |
-          curl --fail-with-body --show-error --silent --max-time 600 \
-            --request POST \
-            --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
-            --data '{}' \
-            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/deadlines" | tee response.json
-          jq -e '.status == "SUCCEEDED"' response.json >/dev/null
+          if [ -z "$SCRAPER_CRON_SECRET" ]; then echo "::error::SCRAPER_CRON_SECRET missing"; exit 1; fi
+          start=$(curl --fail-with-body --show-error --silent --max-time 60 -X POST \
+            -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" -d '{}' \
+            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/new-scholarships")
+          echo "$start"
+          run_id=$(echo "$start" | jq -r '.runId // empty')
+          if [ -z "$run_id" ]; then echo "::error::No run ID returned"; exit 1; fi
+          for attempt in $(seq 1 120); do
+            status=$(curl --fail-with-body --show-error --silent --max-time 45 \
+              -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+              "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/job-status?runId=$run_id")
+            state=$(echo "$status" | jq -r '.status.state // "UNKNOWN"')
+            echo "New scholarship notifications: $state ($attempt/120)"
+            if [ "$state" = "SUCCEEDED" ]; then exit 0; fi
+            if [ "$state" = "FAILED" ]; then echo "$status"; exit 1; fi
+            if [ "$state" != "RUNNING" ]; then echo "$status"; exit 1; fi
+            sleep 15
+          done
+          echo "::error::New scholarship notifications timed out"; exit 1
 
-      - name: Notify new scholarships
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '19 9 * * *'
+  evening:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 20 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Start and monitor evening reminders
         env:
           SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
         run: |
-          curl --fail-with-body --show-error --silent --max-time 600 \
-            --request POST \
-            --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
-            --data '{}' \
-            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/new-scholarships" | tee response.json
-          jq -e '.status == "SUCCEEDED"' response.json >/dev/null
-
-      - name: Send evening reminders
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 20 * * *'
-        env:
-          SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
-        run: |
-          curl --fail-with-body --show-error --silent --max-time 600 \
-            --request POST \
-            --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
-            --data '{}' \
-            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/evening" | tee response.json
-          jq -e '.status == "SUCCEEDED"' response.json >/dev/null
+          if [ -z "$SCRAPER_CRON_SECRET" ]; then echo "::error::SCRAPER_CRON_SECRET missing"; exit 1; fi
+          start=$(curl --fail-with-body --show-error --silent --max-time 60 -X POST \
+            -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" -d '{}' \
+            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/evening")
+          echo "$start"
+          run_id=$(echo "$start" | jq -r '.runId // empty')
+          if [ -z "$run_id" ]; then echo "::error::No run ID returned"; exit 1; fi
+          for attempt in $(seq 1 120); do
+            status=$(curl --fail-with-body --show-error --silent --max-time 45 \
+              -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+              "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/job-status?runId=$run_id")
+            state=$(echo "$status" | jq -r '.status.state // "UNKNOWN"')
+            echo "Evening reminders: $state ($attempt/120)"
+            if [ "$state" = "SUCCEEDED" ]; then exit 0; fi
+            if [ "$state" = "FAILED" ]; then echo "$status"; exit 1; fi
+            if [ "$state" != "RUNNING" ]; then echo "$status"; exit 1; fi
+            sleep 15
+          done
+          echo "::error::Evening reminders timed out"; exit 1
