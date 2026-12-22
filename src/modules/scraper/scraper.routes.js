@@ -6,6 +6,7 @@ const prisma = require('../../config/db');
 const { startScraping, getScrapingStats, getScrapingRunStatus } = require('./scraper.service');
 const { authenticate, requireAdmin } = require('../../middlewares/auth.middleware');
 const logger = require('../../utils/logger');
+const { startAutomationJob, getAutomationJobStatus } = require('../../utils/automation-runner');
 const { archiveExpiredScholarships, sendDeadlineReminders, notifyNewScholarships, sendEveningReminder } = require('../../jobs/cron');
 
 const scraperRunLimiter = rateLimit({
@@ -63,24 +64,48 @@ router.post('/cron/archive', asyncHandler(async (req, res) => {
   return res.json({ status: 'SUCCEEDED', archivedCount });
 }));
 
-// Notifications quotidiennes déclenchées par GitHub Actions.
-// Les livraisons sont idempotentes en base : les retries ne renvoient pas les mêmes messages.
+// Notifications quotidiennes déclenchées en arrière-plan : aucune requête HTTP
+// ne reste ouverte pendant l'envoi à des centaines ou milliers d'utilisateurs.
 router.post('/cron/notifications/deadlines', asyncHandler(async (req, res) => {
   if (!validateCronSecret(req)) return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
-  await sendDeadlineReminders();
-  return res.json({ status: 'SUCCEEDED', job: 'deadlines' });
+  const job = await startAutomationJob({
+    type: 'NOTIFICATION_DEADLINES',
+    lockKey: 'notification-deadlines',
+    execute: sendDeadlineReminders,
+  });
+  if (!job.started) return res.status(409).json({ message: 'Job déjà en cours', ...job });
+  return res.status(202).json({ status: 'RUNNING', ...job });
 }));
 
 router.post('/cron/notifications/new-scholarships', asyncHandler(async (req, res) => {
   if (!validateCronSecret(req)) return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
-  await notifyNewScholarships();
-  return res.json({ status: 'SUCCEEDED', job: 'new-scholarships' });
+  const job = await startAutomationJob({
+    type: 'NOTIFICATION_NEW_SCHOLARSHIPS',
+    lockKey: 'notification-new-scholarships',
+    execute: notifyNewScholarships,
+  });
+  if (!job.started) return res.status(409).json({ message: 'Job déjà en cours', ...job });
+  return res.status(202).json({ status: 'RUNNING', ...job });
 }));
 
 router.post('/cron/notifications/evening', asyncHandler(async (req, res) => {
   if (!validateCronSecret(req)) return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
-  await sendEveningReminder();
-  return res.json({ status: 'SUCCEEDED', job: 'evening' });
+  const job = await startAutomationJob({
+    type: 'NOTIFICATION_EVENING',
+    lockKey: 'notification-evening',
+    execute: sendEveningReminder,
+  });
+  if (!job.started) return res.status(409).json({ message: 'Job déjà en cours', ...job });
+  return res.status(202).json({ status: 'RUNNING', ...job });
+}));
+
+router.get('/cron/job-status', asyncHandler(async (req, res) => {
+  if (!validateCronSecret(req)) return res.status(401).json({ error: 'Consultation automatique non autorisée' });
+  const runId = String(req.query.runId || '');
+  if (!runId) return res.status(400).json({ error: 'runId obligatoire' });
+  const status = await getAutomationJobStatus(runId);
+  if (!status) return res.status(404).json({ error: 'Exécution introuvable' });
+  return res.json({ status });
 }));
 
 const validateRequest = (req, res, next) => {
