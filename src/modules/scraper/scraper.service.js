@@ -189,8 +189,8 @@ function expandCountries(countries) {
   return countries || []
 }
 
-// Seules les sources explicitement reconnues peuvent alimenter la publication
-// automatique. Les annonces qui échouent aux contrôles sont ignorées.
+// Les domaines explicitement vérifiés peuvent alimenter la publication automatique.
+// Les nouvelles sources plausiblement officielles restent visibles dans la file PENDING.
 const TRUSTED_SOURCE_DOMAINS = [
   'campusfrance.org', 'diplomatie.gouv.fr', 'erasmus-plus.ec.europa.eu',
   'daad.de', 'chevening.org', 'mastercardfdn.org', 'au.int', 'auf.org',
