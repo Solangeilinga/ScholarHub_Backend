@@ -41,3 +41,7 @@ jobs:
           node --check src/modules/scraper/services/url-normalizer.js
           npm test
           node --check src/jobs/cron.js
+          node --check src/utils/automation-runner.js
+          node --check src/utils/delivery.js
+          node --check src/utils/notifications.js
+          node --check src/utils/mailer.js
