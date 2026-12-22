@@ -30,4 +30,14 @@ function verifyEvidence(evidence, text, sourceUrl, sourceTitle) {
   return verified
 }
 
-module.exports = { EVIDENCE_FIELDS, normalizeEvidenceText, verifyEvidence }
+function hasVerifiedEvidence(extracted) {
+  const evidence = extracted?.extractionEvidence || {}
+  const requiredFields = ['title', 'provider', 'description', 'countries', 'type', 'deadline']
+  if (extracted.amount !== null && extracted.amount !== undefined) requiredFields.push('amount')
+  if (extracted.currency) requiredFields.push('currency')
+  if (Array.isArray(extracted.benefits) && extracted.benefits.length) requiredFields.push('benefits')
+  if (extracted.requirements) requiredFields.push('requirements')
+  return requiredFields.every((field) => evidence[field]?.verified === true)
+}
+
+module.exports = { EVIDENCE_FIELDS, normalizeEvidenceText, verifyEvidence, hasVerifiedEvidence }
