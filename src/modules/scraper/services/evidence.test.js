@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { verifyEvidence, normalizeEvidenceText } = require('./evidence')
+const { verifyEvidence, normalizeEvidenceText, hasVerifiedEvidence } = require('./evidence')
 
 test('evidence verifier accepts exact source quotes despite whitespace and case differences', () => {
   const evidence = verifyEvidence({
@@ -25,4 +25,22 @@ test('evidence verifier rejects fabricated or too-short quotes', () => {
 
 test('evidence normalization handles unicode compatibility and whitespace', () => {
   assert.equal(normalizeEvidenceText('  SCHOLARSHIP\n  AWARD  '), 'scholarship award')
+})
+
+test('automatic publication evidence gate requires all critical extracted fields', () => {
+  const fields = ['title', 'provider', 'description', 'countries', 'type', 'deadline']
+  const extractionEvidence = Object.fromEntries(fields.map((field) => [field, { verified: true }]))
+  assert.equal(hasVerifiedEvidence({ extractionEvidence, amount: null, currency: null }), true)
+  assert.equal(hasVerifiedEvidence({ extractionEvidence: { ...extractionEvidence, deadline: null }, amount: null }), false)
+})
+
+test('automatic publication also requires evidence for optional values when they are populated', () => {
+  const fields = ['title', 'provider', 'description', 'countries', 'type', 'deadline']
+  const extractionEvidence = Object.fromEntries(fields.map((field) => [field, { verified: true }]))
+  assert.equal(hasVerifiedEvidence({ extractionEvidence, amount: 5000, currency: 'EUR' }), false)
+  assert.equal(hasVerifiedEvidence({
+    extractionEvidence: { ...extractionEvidence, amount: { verified: true }, currency: { verified: true } },
+    amount: 5000,
+    currency: 'EUR',
+  }), true)
 })
