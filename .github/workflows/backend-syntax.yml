@@ -47,6 +47,8 @@ jobs:
           node --check src/modules/scraper/services/ai-extractor.js
           node --check src/modules/scraper/services/domain-policy.js
           node --check src/modules/scraper/services/url-normalizer.js
+          node --check src/modules/scraper/services/evidence.js
+          node --check src/modules/scraper/services/evidence.test.js
           npm test
           node --check src/jobs/cron.js
           node --check src/utils/automation-runner.js
