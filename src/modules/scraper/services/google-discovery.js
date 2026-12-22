@@ -76,17 +76,25 @@ function toCandidate(item, source) {
 async function discoverWithBrave(apiKey, queries) {
   const candidates = []
   const pagesPerQuery = getPagesPerQuery('BRAVE_SEARCH_PAGES_PER_QUERY', 1)
-  const configuredMax = Number.parseInt(process.env.BRAVE_SEARCH_MAX_REQUESTS_PER_RUN || '24', 10)
+  const configuredMax = Number.parseInt(process.env.BRAVE_SEARCH_MAX_REQUESTS_PER_RUN || String(queries.length), 10)
   const maxRequests = Number.isFinite(configuredMax)
     ? Math.min(48, Math.max(1, configuredMax))
-    : 24
+    : queries.length
   let requestsMade = 0
+  let failedRequests = 0
 
-  for (const query of queries) {
+  // Rotation quotidienne : les requêtes prioritaires ne sont pas toujours
+  // bloquées en fin de liste par un budget d'appels trop court.
+  const dayNumber = Math.floor(Date.now() / 86400000)
+  const startIndex = dayNumber % Math.max(1, queries.length)
+  const orderedQueries = [...queries.slice(startIndex), ...queries.slice(0, startIndex)]
+
+  for (const query of orderedQueries) {
     if (requestsMade >= maxRequests) break
 
     for (let page = 0; page < pagesPerQuery && requestsMade < maxRequests; page++) {
       try {
+        requestsMade++
         const { data } = await axios.get(BRAVE_ENDPOINT, {
           // La langue suit la requête : français, portugais ou anglais.
           // Aucun pays n'est forcé : les requêtes ciblent explicitement plusieurs régions.
@@ -101,8 +109,6 @@ async function discoverWithBrave(apiKey, queries) {
           headers: { 'X-Subscription-Token': apiKey },
           timeout: 15000,
         })
-        requestsMade++
-
         for (const item of data.web?.results || []) {
           const candidate = toCandidate(item, 'brave-discovery')
           if (candidate) candidates.push(candidate)
@@ -111,6 +117,7 @@ async function discoverWithBrave(apiKey, queries) {
         if (!data.query?.more_results_available || !(data.web?.results || []).length) break
         await new Promise((resolve) => setTimeout(resolve, 350))
       } catch (error) {
+        failedRequests++
         logger.warn(`[web-discovery] Erreur Brave page ${page + 1} "${query}": ${error.response?.status || ''} ${error.message}`)
         break
       }
@@ -119,9 +126,9 @@ async function discoverWithBrave(apiKey, queries) {
 
   logger.info(
     `[web-discovery] ${candidates.length} URLs candidates via Brave — ` +
-    `${queries.length} requêtes, ${requestsMade}/${maxRequests} appels API maximum, ${pagesPerQuery} page(s) max/requête`
+    `${orderedQueries.length} requêtes planifiées, ${requestsMade}/${maxRequests} tentatives API, ${failedRequests} échec(s), ${pagesPerQuery} page(s) max/requête`
   )
-  return candidates
+  return { candidates, requestsMade, failedRequests }
 }
 
 async function discoverWithGoogle(apiKey, cx, queries) {
@@ -168,16 +175,17 @@ async function discoverCandidates() {
 
   // Brave est prioritaire dès qu'une clé est configurée.
   if (braveKey) {
-    const braveCandidates = await discoverWithBrave(braveKey, queries)
-    if (braveCandidates.length > 0) return braveCandidates
+    const brave = await discoverWithBrave(braveKey, queries)
+    const coverageIsWeak = brave.candidates.length < 12 || brave.failedRequests > 0
 
-    // Si Brave ne renvoie aucun résultat (panne, quota ou réponse vide),
-    // Google peut temporairement prendre le relais si ses identifiants existent.
-    if (googleKey && googleCx) {
-      logger.warn('[web-discovery] Aucun résultat Brave — bascule temporaire vers Google')
-      return discoverWithGoogle(googleKey, googleCx, queries)
+    // Compléter aussi une réponse partielle de Brave, pas seulement une panne totale.
+    if (coverageIsWeak && googleKey && googleCx) {
+      logger.warn(`[web-discovery] Couverture Brave partielle (${brave.candidates.length} résultats, ${brave.failedRequests} échecs) — complément Google`)
+      const googleCandidates = await discoverWithGoogle(googleKey, googleCx, queries)
+      return [...brave.candidates, ...googleCandidates]
     }
 
+    if (brave.candidates.length > 0) return brave.candidates
     logger.warn('[web-discovery] Brave n’a renvoyé aucun résultat et aucun secours Google n’est configuré')
     return []
   }
