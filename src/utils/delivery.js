@@ -1,5 +1,3 @@
-const prisma = require('../config/db')
-
 /**
  * Exécute une livraison une seule fois, même si GitHub Actions retente un job.
  * Une livraison SENDING abandonnée peut être reprise après 30 minutes.
@@ -46,6 +44,9 @@ const createDeliveryRunner = (prismaClient) => async ({ idempotencyKey, userId, 
   }
 }
 
-const runDeliveryOnce = createDeliveryRunner(prisma)
+const runDeliveryOnce = (args) => {
+  const prisma = require('../config/db')
+  return createDeliveryRunner(prisma)(args)
+}
 
 module.exports = { runDeliveryOnce, createDeliveryRunner }
