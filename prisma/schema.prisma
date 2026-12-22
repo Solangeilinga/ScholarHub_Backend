@@ -24,6 +24,8 @@ model User {
   isVerified           Boolean        @default(false)
   tokenVersion         Int            @default(0)
   verificationToken    String?
+  recoveryQuestion     String?
+  recoveryAnswerHash   String?
   resetPasswordToken   String?
   resetPasswordTokenExpiresAt DateTime?
   notificationsEnabled Boolean        @default(true)
