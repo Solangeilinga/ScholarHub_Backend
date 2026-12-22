@@ -2,8 +2,8 @@ name: Daily Scholarship Scraper
 
 on:
   schedule:
-    # 03:00 UTC = 03:00 in Africa/Abidjan (Burkina Faso)
-    - cron: '0 3 * * *'
+    # 03:17 UTC = 03:17 in Africa/Abidjan (Burkina Faso)
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
