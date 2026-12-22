@@ -94,7 +94,7 @@ router.post('/cron/notifications/new-scholarships', asyncHandler(async (req, res
     lockKey: 'notification-new-scholarships',
     execute: notifyNewScholarships,
   });
-  if (!job.started) return res.status(409).json({ message: 'Job déjà en cours', ...job });
+  if (!job.started && !job.runId) return res.status(409).json({ message: 'Job déjà en cours, identifiant introuvable', ...job });
   return res.status(202).json({ status: 'RUNNING', ...job });
 }));
 
@@ -105,7 +105,7 @@ router.post('/cron/notifications/evening', asyncHandler(async (req, res) => {
     lockKey: 'notification-evening',
     execute: sendEveningReminder,
   });
-  if (!job.started) return res.status(409).json({ message: 'Job déjà en cours', ...job });
+  if (!job.started && !job.runId) return res.status(409).json({ message: 'Job déjà en cours, identifiant introuvable', ...job });
   return res.status(202).json({ status: 'RUNNING', ...job });
 }));
 
