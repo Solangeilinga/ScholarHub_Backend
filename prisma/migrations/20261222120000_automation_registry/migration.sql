@@ -19,6 +19,7 @@ CREATE TABLE "scraper_candidates" (
   "normalizedUrl" TEXT NOT NULL,
   "discoveredUrl" TEXT NOT NULL,
   "officialUrl" TEXT,
+  "officialNormalizedUrl" TEXT,
   "source" TEXT NOT NULL,
   "title" TEXT,
   "status" TEXT NOT NULL DEFAULT 'DISCOVERED',
@@ -34,6 +35,7 @@ CREATE TABLE "scraper_candidates" (
 CREATE UNIQUE INDEX "scraper_candidates_normalizedUrl_key" ON "scraper_candidates"("normalizedUrl");
 CREATE INDEX "scraper_candidates_status_nextRetryAt_idx" ON "scraper_candidates"("status", "nextRetryAt");
 CREATE INDEX "scraper_candidates_source_lastSeenAt_idx" ON "scraper_candidates"("source", "lastSeenAt");
+CREATE INDEX "scraper_candidates_officialNormalizedUrl_status_idx" ON "scraper_candidates"("officialNormalizedUrl", "status");
 CREATE INDEX "scraper_candidates_lastSeenRunId_idx" ON "scraper_candidates"("lastSeenRunId");
 
 CREATE TABLE "notification_deliveries" (
