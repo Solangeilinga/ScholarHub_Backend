@@ -16,6 +16,10 @@ on:
     paths:
       - 'src/modules/scraper/**'
       - 'src/jobs/cron.js'
+      - 'src/utils/**'
+      - 'prisma/**'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/**'
 
 jobs:
