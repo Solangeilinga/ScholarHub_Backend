@@ -54,7 +54,7 @@ router.get('/cron/status', (req, res) => {
     return res.status(401).json({ error: 'Consultation automatique non autorisée' });
   }
   return res.json({ status: getScrapingRunStatus() });
-}));
+});
 
 const validateRequest = (req, res, next) => {
   const errors = validationResult(req);
