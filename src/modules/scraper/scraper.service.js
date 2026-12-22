@@ -215,14 +215,14 @@ function isPotentialInstitutionalDomain(url) {
   try {
     const parsed = new URL(url)
     if (parsed.protocol !== 'https:') return false
-    const host = parsed.hostname.toLowerCase().replace(/^www\\./, '')
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
     if (isTrustedOfficialDomain(url)) return true
-    // Les signaux institutionnels permettent une revue humaine, pas une autopublication.
-    return /(^|\\.)(edu|ac)(\\.[a-z]{2,})?$/i.test(host)
-      || /(^|\\.)(edu\\.[a-z]{2}|ac\\.[a-z]{2})$/i.test(host)
-      || /(^|[.-])(univ|universite|university|universidad|college|institute|institut)([.-]|$)/i.test(host)
-      || /\\.gouv\\.[a-z]{2,}$/i.test(host)
-      || /(^|\\.)gov\\.[a-z]{2,}$/i.test(host)
+
+    // Seuls les domaines académiques ou gouvernementaux peuvent entrer
+    // dans la file de revue. Un mot "university" dans un domaine commercial
+    // ne constitue pas une preuve institutionnelle.
+    return /(^|\.)(edu|ac)(\.[a-z]{2,})?$/i.test(host)
+      || /(^|\.)(gov|gouv)(\.[a-z]{2,})$/i.test(host)
   } catch {
     return false
   }
@@ -249,7 +249,7 @@ function findOfficialApplicationUrl(candidateUrl, html$) {
   html$('a[href]').each((_, element) => {
     const anchor = html$(element)
     const label = [anchor.text(), anchor.attr('title'), anchor.attr('aria-label'), anchor.attr('href')]
-      .filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim()
+      .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
     if (!applicationTerms.test(label)) return
 
     try {
@@ -258,10 +258,15 @@ function findOfficialApplicationUrl(candidateUrl, html$) {
       if (target.protocol !== 'https:' || rejectedHosts.some((domain) => host === domain || host.endsWith('.' + domain))) return
       const trusted = isTrustedOfficialDomain(target.toString())
       const institutional = isPotentialInstitutionalDomain(target.toString())
+
+      // Refuser les liens externes arbitraires : ils ne doivent jamais entrer
+      // dans la file PENDING comme s'ils étaient institutionnels.
+      if (!trusted && !institutional) return
+
       links.push({
         url: target.toString(),
         trusted,
-        reviewable: true,
+        reviewable: trusted || institutional,
         score: (trusted ? 100 : 0) + (institutional ? 10 : 0)
           + (/apply|application|candidature|postuler|admissions/i.test(label) ? 20 : 0),
       })
@@ -303,7 +308,7 @@ function hasReliableExtraction(extracted) {
 const executeScraping = async () => {
   logger.info('🔍 Démarrage du scraping automatique (pipeline IA)...')
   if (!hasAiProvider) {
-    logger.error('[scraper.service] Scraping incomplet : aucune clé GROQ_API_KEY ou GEMINI_API_KEY configurée. Les pages ne pourront pas être extraites.')
+    throw new Error('Configuration IA manquante : définir GROQ_API_KEY ou GEMINI_API_KEY avant le scraping.')
   }
   if (!process.env.BRAVE_SEARCH_API_KEY && !(process.env.GOOGLE_CSE_API_KEY && process.env.GOOGLE_CSE_CX)) {
     logger.warn('[scraper.service] Découverte Web élargie désactivée : configurer BRAVE_SEARCH_API_KEY (ou temporairement Google CSE). Les sources intégrées restent actives.')
