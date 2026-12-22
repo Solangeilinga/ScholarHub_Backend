@@ -34,7 +34,7 @@ runs:
             `Détecté le : ${new Date().toISOString()}`,
             '',
             'Vérifier les logs du job, la disponibilité du backend Render, les secrets et les fournisseurs externes.',
-          ].join('\\n')
+          ].join('\n')
           const { owner, repo } = context.repo
           const openIssues = await github.paginate(github.rest.issues.listForRepo, {
             owner, repo, state: 'open', per_page: 100
