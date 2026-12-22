@@ -46,6 +46,7 @@ CREATE TABLE "notification_deliveries" (
   "status" TEXT NOT NULL DEFAULT 'PENDING',
   "metadata" JSONB,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "sentAt" TIMESTAMP(3),
   "lastError" TEXT,
   CONSTRAINT "notification_deliveries_pkey" PRIMARY KEY ("id")
