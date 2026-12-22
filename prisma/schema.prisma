@@ -26,6 +26,8 @@ model User {
   verificationToken    String?
   recoveryQuestion     String?
   recoveryAnswerHash   String?
+  recoveryFailedAttempts Int           @default(0)
+  recoveryLockedUntil   DateTime?
   resetPasswordToken   String?
   resetPasswordTokenExpiresAt DateTime?
   notificationsEnabled Boolean        @default(true)
