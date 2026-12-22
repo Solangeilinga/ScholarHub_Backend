@@ -13,6 +13,7 @@ const { extractScholarship } = require('./services/ai-extractor')
 const { hasProvider: hasAiProvider } = require('../../utils/llm')
 const { ALL_AFRICAN_COUNTRY_CODES } = require('./services/constants')
 const { normalizeLink } = require('./services/url-normalizer')
+const { hasVerifiedEvidence } = require('./services/evidence')
 const { isTrustedOfficialDomain, isPotentialInstitutionalDomain, getSourceTrust } = require('./services/domain-policy')
 
 // OpportunityDesk (404 — page supprimée), ScholarshipDB et DAAD (teaser page,
@@ -262,16 +263,6 @@ function findOfficialApplicationUrl(candidateUrl, html$) {
 
   links.sort((a, b) => b.score - a.score)
   return links[0] || null
-}
-
-function hasVerifiedEvidence(extracted) {
-  const evidence = extracted.extractionEvidence || {}
-  const requiredFields = ['title', 'provider', 'description', 'countries', 'type', 'deadline']
-  if (extracted.amount !== null && extracted.amount !== undefined) requiredFields.push('amount')
-  if (extracted.currency) requiredFields.push('currency')
-  if (Array.isArray(extracted.benefits) && extracted.benefits.length) requiredFields.push('benefits')
-  if (extracted.requirements) requiredFields.push('requirements')
-  return requiredFields.every((field) => evidence[field]?.verified === true)
 }
 
 function hasReliableExtraction(extracted) {
