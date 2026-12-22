@@ -16,9 +16,9 @@ concurrency:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
-      - name: Wake Render and run scholarship scraping
+      - name: Validate automation secret
         env:
           SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
         run: |
@@ -27,11 +27,61 @@ jobs:
             exit 1
           fi
 
-          curl --fail-with-body --show-error --silent \
-            --retry 3 --retry-delay 20 --retry-all-errors \
-            --max-time 1800 \
+      - name: Start scraper
+        id: start
+        env:
+          SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+        run: |
+          response=$(curl --fail-with-body --show-error --silent \
+            --max-time 60 \
             --request POST \
             --header "Content-Type: application/json" \
             --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
             --data '{}' \
-            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron"
+            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron")
+          echo "$response"
+          echo "$response" > scraper-start.json
+
+      - name: Wait for scraper and validate result
+        env:
+          SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+        run: |
+          status=""
+          for attempt in $(seq 1 120); do
+            response=$(curl --fail-with-body --show-error --silent \
+              --max-time 45 \
+              --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+              "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/status")
+            echo "$response" > scraper-status.json
+            status=$(echo "$response" | jq -r '.status.state // "UNKNOWN"')
+            echo "Scraper state: $status (poll $attempt/120)"
+
+            if [ "$status" = "SUCCEEDED" ]; then
+              errors=$(echo "$response" | jq -r '.status.lastResult.errors // 0')
+              candidates=$(echo "$response" | jq -r '.status.lastResult.candidatesFound // 0')
+              if [ "$errors" -gt 0 ] || [ "$candidates" -eq 0 ]; then
+                echo "::error::Scraper finished with errors or no discovered candidates."
+                echo "$response"
+                exit 1
+              fi
+              exit 0
+            fi
+
+            if [ "$status" = "FAILED" ]; then
+              echo "::error::Scraper execution failed."
+              echo "$response"
+              exit 1
+            fi
+
+            if [ "$status" != "RUNNING" ]; then
+              echo "::error::Unexpected scraper state: $status"
+              echo "$response"
+              exit 1
+            fi
+
+            sleep 15
+          done
+
+          echo "::error::Scraper did not finish within 30 minutes."
+          cat scraper-status.json
+          exit 1
