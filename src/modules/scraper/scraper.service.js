@@ -203,6 +203,67 @@ function expandCountries(countries) {
 }
 
 // La politique de confiance est centralisée et couverte par des tests unitaires.
+// Recherche un lien de candidature uniquement sur un domaine institutionnel
+// vérifié ou académique/gouvernemental. Les domaines d'agrégateurs et réseaux
+// sociaux ne sont jamais considérés comme source officielle.
+function findOfficialApplicationUrl(candidateUrl, html$) {
+  if (isTrustedOfficialDomain(candidateUrl) || isPotentialInstitutionalDomain(candidateUrl)) {
+    return {
+      url: candidateUrl,
+      trusted: isTrustedOfficialDomain(candidateUrl),
+      reviewable: true,
+    }
+  }
+  if (!html$) return null
+
+  const applicationTerms = /apply|application|apply now|how to apply|admissions|candidater|candidature|postuler|inscription|bewerbung|official website|programme|program|scholarship|bourse/i
+  const rejectedHosts = [
+    'afterschoolafrica.com', 'scholars4dev.com', 'afri-carrieres.com',
+    'greatyop.com', 'opportunitiesforafricans.com',
+    'facebook.com', 'linkedin.com', 'instagram.com', 'youtube.com',
+    'x.com', 'twitter.com', 'tiktok.com', 'pinterest.com',
+  ]
+
+  let candidateHost
+  try {
+    candidateHost = new URL(candidateUrl).hostname.toLowerCase().replace(/^www\./, '')
+  } catch {
+    return null
+  }
+
+  const links = []
+  html$('a[href]').each((_, element) => {
+    const anchor = html$(element)
+    const label = [anchor.text(), anchor.attr('title'), anchor.attr('aria-label'), anchor.attr('href')]
+      .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
+    if (!applicationTerms.test(label)) return
+
+    try {
+      const target = new URL(anchor.attr('href'), candidateUrl)
+      const host = target.hostname.toLowerCase().replace(/^www\./, '')
+      if (target.protocol !== 'https:' || host === candidateHost) return
+      if (rejectedHosts.some((domain) => host === domain || host.endsWith('.' + domain))) return
+
+      const trusted = isTrustedOfficialDomain(target.toString())
+      const institutional = isPotentialInstitutionalDomain(target.toString())
+      if (!trusted && !institutional) return
+
+      links.push({
+        url: target.toString(),
+        trusted,
+        reviewable: trusted || institutional,
+        score: (trusted ? 100 : 0) + (institutional ? 10 : 0)
+          + (/apply|application|candidature|postuler|admissions/i.test(label) ? 20 : 0),
+      })
+    } catch {
+      // URL invalide : ignorer ce lien.
+    }
+  })
+
+  links.sort((a, b) => b.score - a.score)
+  return links[0] || null
+}
+
 function hasReliableExtraction(extracted) {
   const validCountries = new Set(ALL_AFRICAN_COUNTRY_CODES)
   const countriesAreValid = Array.isArray(extracted.countries)
