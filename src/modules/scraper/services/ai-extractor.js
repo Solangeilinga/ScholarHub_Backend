@@ -25,6 +25,7 @@ Règles strictes :
 - "confidence" = ton propre niveau de confiance de 0 à 1 sur la qualité globale de l'extraction (0 = quasi rien de fiable, 1 = toutes les infos clés sont explicites et sourcées dans le texte).
 - "isScholarship" = false si la page ne décrit pas une bourse d'études précise (ex: page d'accueil, liste d'articles, page générique, offre d'emploi, actualité non liée).
 - "issues" = liste courte de chaînes signalant ce qui est incertain, ambigu ou manquant (utile pour la revue humaine).
+- "evidence" = objet contenant, pour chaque champ clé (title, provider, description, countries, level, type, amount, currency, deadline, benefits, requirements), une courte citation EXACTE copiée mot pour mot depuis le texte fourni. La citation doit réellement prouver la valeur extraite. Si tu ne trouves pas de preuve textuelle directe, mets null pour ce champ. N'invente jamais une citation et ne paraphrase pas.
 
 Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, au format exact suivant :
 {
@@ -91,6 +92,35 @@ async function extractScholarship({ url, pageTitle, text }) {
         ? value.filter((item) => typeof item === 'string' && item.trim())
           .slice(0, maxItems).map((item) => item.trim().slice(0, maxLength))
         : []
+
+    // Une citation n'est conservée comme preuve que si elle apparaît réellement
+    // dans le texte de la page officielle. Le modèle ne peut pas s'auto-certifier.
+    const normalizeEvidenceText = (value) => String(value || '')
+      .normalize('NFKC')
+      .replace(/\\s+/g, ' ')
+      .trim()
+      .toLocaleLowerCase()
+    const sourceText = normalizeEvidenceText(text)
+    const evidenceFields = [
+      'title', 'provider', 'description', 'countries', 'level', 'type',
+      'amount', 'currency', 'deadline', 'benefits', 'requirements',
+    ]
+    const extractionEvidence = {}
+    for (const field of evidenceFields) {
+      const quote = typeof parsed.evidence?.[field] === 'string'
+        ? parsed.evidence[field].trim().slice(0, 700)
+        : ''
+      if (quote.length >= 8 && sourceText.includes(normalizeEvidenceText(quote))) {
+        extractionEvidence[field] = {
+          quote,
+          sourceUrl: url,
+          sourceTitle: String(pageTitle || '').slice(0, 200),
+          verified: true,
+        }
+      } else {
+        extractionEvidence[field] = null
+      }
+    }
 
     if (!parsed.title || parsed.title.length < 5) return null
 
