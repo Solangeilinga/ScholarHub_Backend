@@ -1,0 +1,65 @@
+name: Daily Notification Jobs
+
+on:
+  schedule:
+    - cron: '17 8 * * *'  # Deadline reminders — 08:17 UTC / Burkina Faso
+    - cron: '19 9 * * *'  # New scholarships — 09:19 UTC / Burkina Faso
+    - cron: '23 20 * * *' # Evening reminder — 20:23 UTC / Burkina Faso
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scholarhub-notification-jobs-${{ github.event.schedule || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  notifications:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validate automation secret
+        env:
+          SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+        run: |
+          if [ -z "$SCRAPER_CRON_SECRET" ]; then
+            echo "::error::GitHub secret SCRAPER_CRON_SECRET is not configured."
+            exit 1
+          fi
+
+      - name: Send deadline reminders
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 8 * * *'
+        env:
+          SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+        run: |
+          curl --fail-with-body --show-error --silent --max-time 600 \
+            --request POST \
+            --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+            --data '{}' \
+            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/deadlines" | tee response.json
+          jq -e '.status == "SUCCEEDED"' response.json >/dev/null
+
+      - name: Notify new scholarships
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '19 9 * * *'
+        env:
+          SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+        run: |
+          curl --fail-with-body --show-error --silent --max-time 600 \
+            --request POST \
+            --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+            --data '{}' \
+            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/new-scholarships" | tee response.json
+          jq -e '.status == "SUCCEEDED"' response.json >/dev/null
+
+      - name: Send evening reminders
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 20 * * *'
+        env:
+          SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+        run: |
+          curl --fail-with-body --show-error --silent --max-time 600 \
+            --request POST \
+            --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+            --data '{}' \
+            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/evening" | tee response.json
+          jq -e '.status == "SUCCEEDED"' response.json >/dev/null
