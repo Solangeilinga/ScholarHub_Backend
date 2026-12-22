@@ -2,8 +2,8 @@ name: Archive Expired Scholarships
 
 on:
   schedule:
-    # 04:00 UTC = 04:00 in Africa/Abidjan
-    - cron: '0 4 * * *'
+    # 04:23 UTC = 04:23 in Africa/Abidjan
+    - cron: '23 4 * * *'
   workflow_dispatch:
 
 permissions:
