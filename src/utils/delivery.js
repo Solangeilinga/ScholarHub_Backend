@@ -38,7 +38,7 @@ const createDeliveryRunner = (prismaClient) => async ({ idempotencyKey, userId, 
     })
     return { sent: true, skipped: false }
   } catch (error) {
-    await prisma.notificationDelivery.update({
+    await prismaClient.notificationDelivery.update({
       where: { idempotencyKey },
       data: { status: 'FAILED', lastError: String(error.message || error).slice(0, 2000) },
     })
