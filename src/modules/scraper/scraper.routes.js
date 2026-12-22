@@ -65,7 +65,7 @@ router.post('/cron/archive', asyncHandler(async (req, res) => {
     lockKey: 'archive-expired-scholarships',
     execute: async () => ({ archivedCount: await archiveExpiredScholarships() }),
   });
-  if (!job.started) return res.status(409).json({ message: 'Archivage déjà en cours', ...job });
+  if (!job.started && !job.runId) return res.status(409).json({ message: 'Archivage déjà en cours, identifiant introuvable', ...job });
   return res.status(202).json({ status: 'RUNNING', ...job });
 }));
 
@@ -78,7 +78,7 @@ router.post('/cron/notifications/deadlines', asyncHandler(async (req, res) => {
     lockKey: 'notification-deadlines',
     execute: sendDeadlineReminders,
   });
-  if (!job.started) return res.status(409).json({ message: 'Job déjà en cours', ...job });
+  if (!job.started && !job.runId) return res.status(409).json({ message: 'Job déjà en cours, identifiant introuvable', ...job });
   return res.status(202).json({ status: 'RUNNING', ...job });
 }));
 
