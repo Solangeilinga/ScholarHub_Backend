@@ -1,0 +1,30 @@
+name: Backend scraper syntax check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/modules/scraper/**'
+      - '.github/workflows/backend-syntax.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/modules/scraper/**'
+      - '.github/workflows/backend-syntax.yml'
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check scraper JavaScript syntax
+        run: |
+          node --check src/modules/scraper/scraper.service.js
+          node --check src/modules/scraper/scraper.routes.js
+          node --check src/modules/scraper/services/google-discovery.js
+          node --check src/modules/scraper/services/ai-extractor.js
