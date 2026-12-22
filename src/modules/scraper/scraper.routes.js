@@ -60,8 +60,13 @@ router.post('/cron/archive', asyncHandler(async (req, res) => {
   if (!validateCronSecret(req)) {
     return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
   }
-  const archivedCount = await archiveExpiredScholarships();
-  return res.json({ status: 'SUCCEEDED', archivedCount });
+  const job = await startAutomationJob({
+    type: 'ARCHIVE_EXPIRED',
+    lockKey: 'archive-expired-scholarships',
+    execute: async () => ({ archivedCount: await archiveExpiredScholarships() }),
+  });
+  if (!job.started) return res.status(409).json({ message: 'Archivage déjà en cours', ...job });
+  return res.status(202).json({ status: 'RUNNING', ...job });
 }));
 
 // Notifications quotidiennes déclenchées en arrière-plan : aucune requête HTTP
