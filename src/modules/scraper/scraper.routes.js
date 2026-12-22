@@ -3,7 +3,7 @@ const { body, param, validationResult } = require('express-validator');
 const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const prisma = require('../../config/db');
-const { runScraping, getScrapingStats } = require('./scraper.service');
+const { runScraping, getScrapingStats, getScrapingRunStatus } = require('./scraper.service');
 const { authenticate, requireAdmin } = require('../../middlewares/auth.middleware');
 const logger = require('../../utils/logger');
 
@@ -22,21 +22,38 @@ const asyncHandler = (handler) => (req, res, next) => {
 
 // Déclenchement quotidien depuis GitHub Actions (Render Free peut s'endormir).
 // Le secret doit être identique dans Render et dans les secrets GitHub Actions.
-router.post('/cron', asyncHandler(async (req, res) => {
+const validateCronSecret = (req) => {
   const crypto = require('crypto');
   const expected = process.env.SCRAPER_CRON_SECRET || '';
   const received = req.get('x-scraper-cron-secret') || '';
+  return expected.length >= 32 && received.length === expected.length &&
+    crypto.timingSafeEqual(Buffer.from(received), Buffer.from(expected));
+};
 
-  if (expected.length < 32 || received.length !== expected.length ||
-      !crypto.timingSafeEqual(Buffer.from(received), Buffer.from(expected))) {
+// Déclenchement asynchrone : GitHub Actions interroge ensuite le statut.
+// Cela évite de garder une requête HTTP ouverte pendant tout le scraping.
+router.post('/cron', asyncHandler(async (req, res) => {
+  if (!validateCronSecret(req)) {
     return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
   }
 
-  const result = await runScraping();
-  if (result.skipped) {
-    return res.status(409).json({ message: 'Un scraping est déjà en cours', reason: result.reason });
+  const current = getScrapingRunStatus();
+  if (current.state === 'RUNNING') {
+    return res.status(409).json({ message: 'Un scraping est déjà en cours', status: current });
   }
-  return res.status(200).json({ message: 'Scraping terminé', result });
+
+  runScraping().catch((error) => {
+    logger.error('Échec du scraping automatique', { message: error.message, stack: error.stack });
+  });
+
+  return res.status(202).json({ message: 'Scraping accepté', status: 'RUNNING' });
+}));
+
+router.get('/cron/status', (req, res) => {
+  if (!validateCronSecret(req)) {
+    return res.status(401).json({ error: 'Consultation automatique non autorisée' });
+  }
+  return res.json({ status: getScrapingRunStatus() });
 }));
 
 const validateRequest = (req, res, next) => {
