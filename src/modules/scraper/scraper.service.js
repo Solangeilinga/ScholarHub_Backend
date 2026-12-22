@@ -40,17 +40,25 @@ function normalizeLink(link) {
   try {
     const u = new URL(link)
     u.hash = ''
-    u.search = ''
-    return u.toString().replace(/\/$/, '').toLowerCase()
+    // Retirer uniquement les paramètres de tracking connus : les paramètres
+    // fonctionnels et la casse du chemin peuvent distinguer deux candidatures.
+    for (const key of [...u.searchParams.keys()]) {
+      if (/^(utm_.+|fbclid|gclid|mc_cid|mc_eid|ref_src)$/i.test(key)) {
+        u.searchParams.delete(key)
+      }
+    }
+    u.searchParams.sort()
+    if (u.pathname.length > 1) u.pathname = u.pathname.replace(/\/$/, '')
+    return u.toString()
   } catch {
-    return link.toLowerCase().trim()
+    return String(link || '').trim()
   }
 }
 
 async function collectCandidateLinks() {
   const all = []
 
-  // 1. Sources connues (sites spécialisés bourses)
+  // Collecter chaque source indépendamment pour qu'une panne n'interrompe pas les autres.
   for (const scraper of LISTING_SCRAPERS) {
     try {
       const links = await scraper.scrapeLinks()
@@ -60,7 +68,6 @@ async function collectCandidateLinks() {
     }
   }
 
-  // 2. Découverte élargie via recherche Web (Brave prioritaire, Google en transition)
   try {
     const discovered = await discoverCandidates()
     all.push(...discovered)
@@ -68,18 +75,41 @@ async function collectCandidateLinks() {
     logger.error(`[scraper.service] Erreur google-discovery: ${e.message}`)
   }
 
-  // Déduplication par URL normalisée
+  const groups = new Map()
   const seen = new Set()
-  const deduped = []
-  for (const c of all) {
-    const key = normalizeLink(c.link)
+  for (const candidate of all) {
+    if (!candidate.link) continue
+    const key = normalizeLink(candidate.link)
     if (seen.has(key)) continue
     seen.add(key)
-    deduped.push({ ...c, normalizedLink: key })
+    const enriched = { ...candidate, normalizedLink: key }
+    const source = candidate.source || 'unknown'
+    if (!groups.has(source)) groups.set(source, [])
+    groups.get(source).push(enriched)
   }
-  return deduped
-}
 
+  // Round-robin entre les sources : aucune liste ne monopolise le plafond
+  // de traitement avant que les autres sources aient leur tour.
+  const sourceGroups = [...groups.entries()]
+  const dayNumber = Math.floor(Date.now() / 86400000)
+  if (sourceGroups.length > 1) {
+    const offset = dayNumber % sourceGroups.length
+    sourceGroups.push(...sourceGroups.splice(0, offset))
+  }
+
+  const ordered = []
+  let remaining = true
+  while (remaining) {
+    remaining = false
+    for (const [, items] of sourceGroups) {
+      if (items.length) {
+        ordered.push(items.shift())
+        remaining = true
+      }
+    }
+  }
+  return ordered
+}
 async function filterAlreadyKnown(candidates, existingScholarships) {
   const knownSet = new Set(existingScholarships.map((s) => normalizeLink(s.link)))
   return candidates.filter((c) => !knownSet.has(c.normalizedLink))
