@@ -13,18 +13,18 @@ function createFakePrisma() {
           error.code = 'P2002'
           throw error
         }
-        rows.set(data.idempotencyKey, { ...data, createdAt: new Date() })
+        rows.set(data.idempotencyKey, { ...data, createdAt: new Date(), updatedAt: new Date() })
       },
       async updateMany({ where, data }) {
         const row = rows.get(where.idempotencyKey)
         if (!row) return { count: 0 }
         const allowedStatus = where.OR.some((condition) => {
           if (condition.status?.in) return condition.status.in.includes(row.status)
-          if (condition.status === 'SENDING') return row.status === 'SENDING' && row.createdAt < condition.createdAt.lt
+          if (condition.status === 'SENDING') return row.status === 'SENDING' && row.updatedAt < condition.updatedAt.lt
           return false
         })
         if (!allowedStatus) return { count: 0 }
-        Object.assign(row, data)
+        Object.assign(row, data, { updatedAt: new Date() })
         return { count: 1 }
       },
       async update({ where, data }) {
