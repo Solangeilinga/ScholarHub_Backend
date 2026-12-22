@@ -1,5 +1,6 @@
 const logger = require('../../../utils/logger')
 const { completeWithFallback, hasProvider } = require('../../../utils/llm')
+const { verifyEvidence } = require('./evidence')
 
 const VALID_LEVELS = [
   'BEPC', 'BACCALAUREAT', 'LICENCE_1', 'LICENCE_2', 'LICENCE_3', 'LICENCE',
@@ -45,7 +46,8 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, au format exac
   "benefits": string[],
   "requirements": string|null,
   "confidence": number,
-  "issues": string[]
+  "issues": string[],
+  "evidence": { "title": string|null, "provider": string|null, "description": string|null, "countries": string|null, "level": string|null, "type": string|null, "amount": string|null, "currency": string|null, "deadline": string|null, "benefits": string|null, "requirements": string|null }
 }`
 
 /**
@@ -93,34 +95,7 @@ async function extractScholarship({ url, pageTitle, text }) {
           .slice(0, maxItems).map((item) => item.trim().slice(0, maxLength))
         : []
 
-    // Une citation n'est conservée comme preuve que si elle apparaît réellement
-    // dans le texte de la page officielle. Le modèle ne peut pas s'auto-certifier.
-    const normalizeEvidenceText = (value) => String(value || '')
-      .normalize('NFKC')
-      .replace(/\\s+/g, ' ')
-      .trim()
-      .toLocaleLowerCase()
-    const sourceText = normalizeEvidenceText(text)
-    const evidenceFields = [
-      'title', 'provider', 'description', 'countries', 'level', 'type',
-      'amount', 'currency', 'deadline', 'benefits', 'requirements',
-    ]
-    const extractionEvidence = {}
-    for (const field of evidenceFields) {
-      const quote = typeof parsed.evidence?.[field] === 'string'
-        ? parsed.evidence[field].trim().slice(0, 700)
-        : ''
-      if (quote.length >= 8 && sourceText.includes(normalizeEvidenceText(quote))) {
-        extractionEvidence[field] = {
-          quote,
-          sourceUrl: url,
-          sourceTitle: String(pageTitle || '').slice(0, 200),
-          verified: true,
-        }
-      } else {
-        extractionEvidence[field] = null
-      }
-    }
+    const extractionEvidence = verifyEvidence(parsed.evidence, text, url, pageTitle)
 
     if (!parsed.title || parsed.title.length < 5) return null
 
