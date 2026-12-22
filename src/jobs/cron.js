@@ -274,8 +274,8 @@ const startCronJobs = () => {
   cron.schedule('0 8 * * *', sendDeadlineReminders, { timezone: 'Africa/Abidjan' });
   cron.schedule('0 9 * * *', notifyNewScholarships, { timezone: 'Africa/Abidjan' });
   cron.schedule('0 20 * * *', sendEveningReminder, { timezone: 'Africa/Abidjan' });
-  cron.schedule('0 3 * * *', runDailyScraping, { timezone: 'Africa/Abidjan' }); // Collecte quotidienne à 3h\n  cron.schedule('0 4 * * *', archiveExpiredScholarships, { timezone: 'Africa/Abidjan' }); // Archivage des offres expirées
-  logger.info('🔄 Cron jobs démarrés (3h scraping, 4h archivage, 8h deadlines, 9h nouvelles bourses, 20h le soir)');
+  // Le scraping quotidien est déclenché par GitHub Actions pour fonctionner avec Render Free.\n  cron.schedule('0 4 * * *', archiveExpiredScholarships, { timezone: 'Africa/Abidjan' }); // Archivage des offres expirées
+  logger.info('🔄 Cron jobs démarrés (4h archivage, 8h deadlines, 9h nouvelles bourses, 20h le soir)');
 };
 
 module.exports = { startCronJobs };
