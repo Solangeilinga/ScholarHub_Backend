@@ -53,7 +53,8 @@ const login = async ({ email, password }) => {
 
   const {
     passwordHash, verificationToken, resetPasswordToken,
-    resetPasswordTokenExpiresAt, recoveryAnswerHash, tokenVersion, fcmToken, ...userSafe
+    resetPasswordTokenExpiresAt, recoveryAnswerHash, recoveryFailedAttempts,
+    recoveryLockedUntil, tokenVersion, fcmToken, ...userSafe
   } = user;
   const token = generateToken(user.id, user.tokenVersion);
   return { user: userSafe, token };
