@@ -520,6 +520,7 @@ const executeScraping = async (runId) => {
           isActive: canAutoPublish,
           confidenceScore,
           rawExcerpt: extracted.rawExcerpt,
+          extractionEvidence: extracted.extractionEvidence || undefined,
           extractionNotes: [extractionNotes, ...reviewReasons].filter(Boolean).join('; ').slice(0, 500) || null,
         },
       })
