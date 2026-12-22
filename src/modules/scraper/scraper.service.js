@@ -13,7 +13,7 @@ const { extractScholarship } = require('./services/ai-extractor')
 const { hasProvider: hasAiProvider } = require('../../utils/llm')
 const { ALL_AFRICAN_COUNTRY_CODES } = require('./services/constants')
 const { normalizeLink } = require('./services/url-normalizer')
-const { TRUSTED_SOURCE_DOMAINS, isTrustedOfficialDomain, isPotentialInstitutionalDomain, getSourceTrust } = require('./services/domain-policy')
+const { isTrustedOfficialDomain, isPotentialInstitutionalDomain, getSourceTrust } = require('./services/domain-policy')
 
 // OpportunityDesk (404 — page supprimée), ScholarshipDB et DAAD (teaser page,
 // 403 — bloquent maintenant les bots) sont retirés de la liste active.
