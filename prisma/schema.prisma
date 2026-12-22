@@ -73,6 +73,7 @@ model Scholarship {
   confidenceScore Float?
   rawExcerpt      String?
   extractionNotes String?
+  extractionEvidence Json?
 
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
@@ -130,6 +131,7 @@ model Notification {
   body      String
   type      NotificationType
   data      Json?
+  idempotencyKey String? @unique
   isRead    Boolean          @default(false)
   createdAt DateTime         @default(now())
 
@@ -138,6 +140,64 @@ model Notification {
   @@index([userId, isRead])
   @@index([userId, createdAt])
   @@map("notifications")
+}
+
+
+model AutomationRun {
+  id          String   @id @default(uuid())
+  type        String   @default("SCRAPER")
+  status      String   @default("RUNNING")
+  lockKey     String?  @unique
+  startedAt   DateTime @default(now())
+  finishedAt  DateTime?
+  durationMs  Int?
+  result      Json?
+  error       String?
+
+  @@index([type, startedAt])
+  @@index([status, startedAt])
+  @@map("automation_runs")
+}
+
+model ScraperCandidate {
+  id             String   @id @default(uuid())
+  normalizedUrl  String   @unique
+  discoveredUrl  String
+  officialUrl    String?
+  officialNormalizedUrl String?
+  source         String
+  title          String?
+  status         String   @default("DISCOVERED")
+  attempts       Int      @default(0)
+  firstSeenAt    DateTime @default(now())
+  lastSeenAt     DateTime @default(now())
+  lastAttemptAt  DateTime?
+  nextRetryAt    DateTime?
+  lastSeenRunId  String?
+  lastError      String?
+
+  @@index([status, nextRetryAt])
+  @@index([source, lastSeenAt])
+  @@index([officialNormalizedUrl, status])
+  @@index([lastSeenRunId])
+  @@map("scraper_candidates")
+}
+
+model NotificationDelivery {
+  id             String   @id @default(uuid())
+  idempotencyKey String   @unique
+  userId         String
+  channel        String
+  status         String   @default("PENDING")
+  metadata       Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  sentAt         DateTime?
+  lastError      String?
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("notification_deliveries")
 }
 
 model SupportTicket {

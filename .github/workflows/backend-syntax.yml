@@ -5,12 +5,22 @@ on:
     branches: [main]
     paths:
       - 'src/modules/scraper/**'
-      - '.github/workflows/backend-syntax.yml'
+      - 'src/jobs/cron.js'
+      - 'src/utils/**'
+      - 'prisma/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/**'
   pull_request:
     branches: [main]
     paths:
       - 'src/modules/scraper/**'
-      - '.github/workflows/backend-syntax.yml'
+      - 'src/jobs/cron.js'
+      - 'src/utils/**'
+      - 'prisma/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/**'
 
 jobs:
   syntax:
@@ -22,9 +32,26 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Validate Prisma schema
+        env:
+          DATABASE_URL: postgresql://user:password@localhost:5432/scholarhub
+          DIRECT_URL: postgresql://user:password@localhost:5432/scholarhub
+        run: npx prisma validate
       - name: Check scraper JavaScript syntax
         run: |
           node --check src/modules/scraper/scraper.service.js
           node --check src/modules/scraper/scraper.routes.js
           node --check src/modules/scraper/services/google-discovery.js
           node --check src/modules/scraper/services/ai-extractor.js
+          node --check src/modules/scraper/services/domain-policy.js
+          node --check src/modules/scraper/services/url-normalizer.js
+          node --check src/modules/scraper/services/evidence.js
+          node --check src/modules/scraper/services/evidence.test.js
+          npm test
+          node --check src/jobs/cron.js
+          node --check src/utils/automation-runner.js
+          node --check src/utils/delivery.js
+          node --check src/utils/notifications.js
+          node --check src/utils/mailer.js

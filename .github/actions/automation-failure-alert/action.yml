@@ -1,0 +1,53 @@
+name: Notify automation failure
+description: Create or update one GitHub issue when a scheduled ScholarHub automation fails.
+inputs:
+  token:
+    description: GitHub token with issues: write
+    required: true
+  workflow:
+    description: Workflow name
+    required: true
+  job:
+    description: Failed job name
+    required: true
+  run-url:
+    description: GitHub Actions run URL
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Create or update failure issue
+      uses: actions/github-script@v7
+      env:
+        ALERT_WORKFLOW: ${{ inputs.workflow }}
+        ALERT_JOB: ${{ inputs.job }}
+        ALERT_RUN_URL: ${{ inputs.run-url }}
+      with:
+        github-token: ${{ inputs.token }}
+        script: |
+          const title = `[ScholarHub] Échec automatisation — ${process.env.ALERT_WORKFLOW}`
+          const body = [
+            `Le workflow **${process.env.ALERT_WORKFLOW}** a échoué sur le job **${process.env.ALERT_JOB}**.`,
+            '',
+            `[Consulter l'exécution GitHub Actions](${process.env.ALERT_RUN_URL})`,
+            '',
+            `Détecté le : ${new Date().toISOString()}`,
+            '',
+            'Vérifier les logs du job, la disponibilité du backend Render, les secrets et les fournisseurs externes.',
+          ].join('\n')
+          const { owner, repo } = context.repo
+          const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+            owner, repo, state: 'open', per_page: 100
+          })
+          const existing = openIssues.find(issue => !issue.pull_request && issue.title === title)
+          if (existing) {
+            await github.rest.issues.createComment({
+              owner, repo, issue_number: existing.number, body
+            })
+            core.info(`Alerte ajoutée à l'issue #${existing.number}`)
+          } else {
+            const created = await github.rest.issues.create({
+              owner, repo, title, body
+            })
+            core.info(`Issue d'alerte créée : #${created.data.number}`)
+          }

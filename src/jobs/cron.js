@@ -2,6 +2,7 @@ const cron = require('node-cron');
 const prisma = require('../config/db');
 const { sendEmail } = require('../utils/mailer');
 const { createAndSendNotification } = require('../utils/notifications');
+const { runDeliveryOnce } = require('../utils/delivery');
 const { runScraping } = require('../modules/scraper/scraper.service');
 const logger = require('../utils/logger');
 
@@ -25,10 +26,16 @@ const sendDeadlineReminders = async () => {
   const reminderDays = [1, 7, 30];
 
   for (const days of reminderDays) {
-    const targetDate = new Date();
-    targetDate.setDate(targetDate.getDate() + days);
+    // Les deadlines sont stockées comme DateTime PostgreSQL. Utiliser des
+    // bornes UTC à minuit évite de rater les dates enregistrées à 00:00:00.
+    const now = new Date();
+    const targetDate = new Date(Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + days
+    ));
     const nextDay = new Date(targetDate);
-    nextDay.setDate(nextDay.getDate() + 1);
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
 
     const scholarships = await prisma.scholarship.findMany({
       where: { isActive: true, deadline: { gte: targetDate, lt: nextDay } },
@@ -47,7 +54,14 @@ const sendDeadlineReminders = async () => {
       for (const { user } of saved) {
         if (!user.notificationsEnabled) continue;
 
-        await sendEmail({
+        const deadlineKey = `deadline:${user.id}:${scholarship.id}:${days}:${new Date(scholarship.deadline).toISOString().slice(0, 10)}`;
+        await runDeliveryOnce({
+          idempotencyKey: `${deadlineKey}:email`,
+          userId: user.id,
+          channel: 'EMAIL',
+          metadata: { scholarshipId: scholarship.id, days },
+          send: () => sendEmail({
+          throwOnError: true,
           to: user.email,
           subject: `⏰ ScholarHub - Deadline dans ${days} jour(s): ${scholarship.title}`,
           html: `
@@ -67,6 +81,7 @@ const sendDeadlineReminders = async () => {
               </div>
             </div>
           `,
+        }),
         });
 
         await createAndSendNotification(
@@ -74,7 +89,8 @@ const sendDeadlineReminders = async () => {
           `⏰ Deadline dans ${days} jour(s)`,
           `La bourse "${scholarship.title}" expire bientôt !`,
           'DEADLINE_REMINDER',
-          { scholarshipId: scholarship.id }
+          { scholarshipId: scholarship.id },
+          `${deadlineKey}:notification`
         );
       }
     }
@@ -107,7 +123,15 @@ const notifyNewScholarships = async () => {
 
     if (relevant.length === 0) continue;
 
-    await sendEmail({
+    const scholarshipIds = relevant.map((scholarship) => scholarship.id).sort();
+    const digestKey = `new-scholarships:${user.id}:${scholarshipIds.join('.')}`;
+    await runDeliveryOnce({
+      idempotencyKey: `${digestKey}:email`,
+      userId: user.id,
+      channel: 'EMAIL',
+      metadata: { scholarshipIds },
+      send: () => sendEmail({
+      throwOnError: true,
       to: user.email,
       subject: `🎓 ScholarHub - ${relevant.length} nouvelle(s) bourse(s) pour vous !`,
       html: `
@@ -127,6 +151,7 @@ const notifyNewScholarships = async () => {
           </div>
         </div>
       `,
+    }),
     });
 
     await createAndSendNotification(
@@ -134,7 +159,8 @@ const notifyNewScholarships = async () => {
       `🎓 ${relevant.length} nouvelle(s) bourse(s) pour vous !`,
       `${relevant[0].title}${relevant.length > 1 ? ` et ${relevant.length - 1} autre(s)` : ''}`,
       'NEW_SCHOLARSHIP',
-      { count: relevant.length }
+      { count: relevant.length, scholarshipIds },
+      `${digestKey}:notification`
     );
   }
 };
@@ -186,6 +212,7 @@ const sendEveningReminder = async () => {
       (new Date(nearest.scholarship.deadline) - new Date()) / (1000 * 60 * 60 * 24)
     );
 
+    const todayKey = new Date().toISOString().slice(0, 10);
     await createAndSendNotification(
       user.id,
       '📚 Rappel ScholarHub',
@@ -193,7 +220,8 @@ const sendEveningReminder = async () => {
         ? `La bourse "${nearest.scholarship.title}" expire dans ${daysLeft} jours !`
         : `Vous avez ${count} bourses sauvegardées. La plus proche expire dans ${daysLeft} jours !`,
       'EVENING_REMINDER',
-      {}
+      {},
+      `evening:${todayKey}:${user.id}`
     );
 
     notifiedIds.push(user.id);
@@ -214,7 +242,8 @@ const sendEveningReminder = async () => {
       '🎓 Bonsoir !',
       'De nouvelles bourses vous attendent. Prenez 5 minutes pour explorer ScholarHub !',
       'EVENING_REMINDER',
-      {}
+      {},
+      `evening:${todayKey}:${user.id}`
     );
   }
 
@@ -240,7 +269,7 @@ const archiveExpiredScholarships = async () => {
     return result.count;
   } catch (error) {
     logger.error(`❌ Échec de l'archivage automatique des bourses expirées : ${error.message}`);
-    return 0;
+    throw error;
   }
 };
 
@@ -271,11 +300,9 @@ const runDailyScraping = async () => {
 
 // ─── Démarrage ────────────────────────────────────────────────────────────────
 const startCronJobs = () => {
-  cron.schedule('0 8 * * *', sendDeadlineReminders, { timezone: 'Africa/Abidjan' });
-  cron.schedule('0 9 * * *', notifyNewScholarships, { timezone: 'Africa/Abidjan' });
-  cron.schedule('0 20 * * *', sendEveningReminder, { timezone: 'Africa/Abidjan' });
-  // Le scraping quotidien est déclenché par GitHub Actions pour fonctionner avec Render Free.\n  cron.schedule('0 4 * * *', archiveExpiredScholarships, { timezone: 'Africa/Abidjan' }); // Archivage des offres expirées
-  logger.info('🔄 Cron jobs démarrés (4h archivage, 8h deadlines, 9h nouvelles bourses, 20h le soir)');
+  // Toutes les tâches quotidiennes sont désormais déclenchées par GitHub Actions.
+  // Les fonctions restent exportées pour les routes protégées et les tests.
+  logger.info('🔄 Aucun cron quotidien local : scraping, archivage et notifications via GitHub Actions.');
 };
 
-module.exports = { startCronJobs };
+module.exports = { startCronJobs, archiveExpiredScholarships, sendDeadlineReminders, notifyNewScholarships, sendEveningReminder };

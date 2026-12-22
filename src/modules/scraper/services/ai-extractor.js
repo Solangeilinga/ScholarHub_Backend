@@ -1,5 +1,6 @@
 const logger = require('../../../utils/logger')
 const { completeWithFallback, hasProvider } = require('../../../utils/llm')
+const { verifyEvidence } = require('./evidence')
 
 const VALID_LEVELS = [
   'BEPC', 'BACCALAUREAT', 'LICENCE_1', 'LICENCE_2', 'LICENCE_3', 'LICENCE',
@@ -25,6 +26,7 @@ Règles strictes :
 - "confidence" = ton propre niveau de confiance de 0 à 1 sur la qualité globale de l'extraction (0 = quasi rien de fiable, 1 = toutes les infos clés sont explicites et sourcées dans le texte).
 - "isScholarship" = false si la page ne décrit pas une bourse d'études précise (ex: page d'accueil, liste d'articles, page générique, offre d'emploi, actualité non liée).
 - "issues" = liste courte de chaînes signalant ce qui est incertain, ambigu ou manquant (utile pour la revue humaine).
+- "evidence" = objet contenant, pour chaque champ clé (title, provider, description, countries, level, type, amount, currency, deadline, benefits, requirements), une courte citation EXACTE copiée mot pour mot depuis le texte fourni. La citation doit réellement prouver la valeur extraite. Si tu ne trouves pas de preuve textuelle directe, mets null pour ce champ. N'invente jamais une citation et ne paraphrase pas.
 
 Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, au format exact suivant :
 {
@@ -44,7 +46,8 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, au format exac
   "benefits": string[],
   "requirements": string|null,
   "confidence": number,
-  "issues": string[]
+  "issues": string[],
+  "evidence": { "title": string|null, "provider": string|null, "description": string|null, "countries": string|null, "level": string|null, "type": string|null, "amount": string|null, "currency": string|null, "deadline": string|null, "benefits": string|null, "requirements": string|null }
 }`
 
 /**
@@ -92,6 +95,8 @@ async function extractScholarship({ url, pageTitle, text }) {
           .slice(0, maxItems).map((item) => item.trim().slice(0, maxLength))
         : []
 
+    const extractionEvidence = verifyEvidence(parsed.evidence, text, url, pageTitle)
+
     if (!parsed.title || parsed.title.length < 5) return null
 
     return {
@@ -120,6 +125,7 @@ async function extractScholarship({ url, pageTitle, text }) {
         ? parsed.issues.join('; ').slice(0, 500)
         : null,
       rawExcerpt: text.slice(0, 800),
+      extractionEvidence,
     }
   } catch (e) {
     logger.warn(`[ai-extractor] Échec extraction ${url}: ${e.message}`)

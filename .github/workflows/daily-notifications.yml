@@ -1,0 +1,138 @@
+name: Daily Notification Jobs
+
+on:
+  schedule:
+    - cron: '17 8 * * *'  # Deadline reminders — 08:17 UTC / Burkina Faso
+    - cron: '19 9 * * *'  # New scholarships — 09:19 UTC / Burkina Faso
+    - cron: '23 20 * * *' # Evening reminder — 20:23 UTC / Burkina Faso
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: scholarhub-notification-jobs-${{ github.event.schedule || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  deadlines:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 8 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Start and monitor deadline reminders
+        env:
+          SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+          ENDPOINT: deadlines
+        run: |
+          if [ -z "$SCRAPER_CRON_SECRET" ]; then echo "::error::SCRAPER_CRON_SECRET missing"; exit 1; fi
+          start=$(curl --fail-with-body --show-error --silent --max-time 60 -X POST \
+            -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" -d '{}' \
+            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/$ENDPOINT")
+          echo "$start"
+          run_id=$(echo "$start" | jq -r '.runId // empty')
+          if [ -z "$run_id" ]; then echo "::error::No run ID returned"; exit 1; fi
+          for attempt in $(seq 1 120); do
+            status=$(curl --fail-with-body --show-error --silent --max-time 45 \
+              -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+              "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/job-status?runId=$run_id")
+            state=$(echo "$status" | jq -r '.status.state // "UNKNOWN"')
+            echo "Deadline reminders: $state ($attempt/120)"
+            if [ "$state" = "SUCCEEDED" ]; then exit 0; fi
+            if [ "$state" = "FAILED" ]; then echo "$status"; exit 1; fi
+            if [ "$state" != "RUNNING" ]; then echo "$status"; exit 1; fi
+            sleep 15
+          done
+          echo "::error::Deadline reminders timed out"; exit 1
+
+      - name: Create failure alert
+        if: failure()
+        uses: ./.github/actions/automation-failure-alert
+        with:
+          token: ${{ github.token }}
+          workflow: "Daily Notification Jobs"
+          job: "deadlines"
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+  new-scholarships:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '19 9 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Start and monitor new scholarship notifications
+        env:
+          SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+        run: |
+          if [ -z "$SCRAPER_CRON_SECRET" ]; then echo "::error::SCRAPER_CRON_SECRET missing"; exit 1; fi
+          start=$(curl --fail-with-body --show-error --silent --max-time 60 -X POST \
+            -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" -d '{}' \
+            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/new-scholarships")
+          echo "$start"
+          run_id=$(echo "$start" | jq -r '.runId // empty')
+          if [ -z "$run_id" ]; then echo "::error::No run ID returned"; exit 1; fi
+          for attempt in $(seq 1 120); do
+            status=$(curl --fail-with-body --show-error --silent --max-time 45 \
+              -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+              "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/job-status?runId=$run_id")
+            state=$(echo "$status" | jq -r '.status.state // "UNKNOWN"')
+            echo "New scholarship notifications: $state ($attempt/120)"
+            if [ "$state" = "SUCCEEDED" ]; then exit 0; fi
+            if [ "$state" = "FAILED" ]; then echo "$status"; exit 1; fi
+            if [ "$state" != "RUNNING" ]; then echo "$status"; exit 1; fi
+            sleep 15
+          done
+          echo "::error::New scholarship notifications timed out"; exit 1
+
+      - name: Create failure alert
+        if: failure()
+        uses: ./.github/actions/automation-failure-alert
+        with:
+          token: ${{ github.token }}
+          workflow: "Daily Notification Jobs"
+          job: "new-scholarships"
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+  evening:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 20 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Start and monitor evening reminders
+        env:
+          SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+        run: |
+          if [ -z "$SCRAPER_CRON_SECRET" ]; then echo "::error::SCRAPER_CRON_SECRET missing"; exit 1; fi
+          start=$(curl --fail-with-body --show-error --silent --max-time 60 -X POST \
+            -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" -d '{}' \
+            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/notifications/evening")
+          echo "$start"
+          run_id=$(echo "$start" | jq -r '.runId // empty')
+          if [ -z "$run_id" ]; then echo "::error::No run ID returned"; exit 1; fi
+          for attempt in $(seq 1 120); do
+            status=$(curl --fail-with-body --show-error --silent --max-time 45 \
+              -H "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+              "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/job-status?runId=$run_id")
+            state=$(echo "$status" | jq -r '.status.state // "UNKNOWN"')
+            echo "Evening reminders: $state ($attempt/120)"
+            if [ "$state" = "SUCCEEDED" ]; then exit 0; fi
+            if [ "$state" = "FAILED" ]; then echo "$status"; exit 1; fi
+            if [ "$state" != "RUNNING" ]; then echo "$status"; exit 1; fi
+            sleep 15
+          done
+          echo "::error::Evening reminders timed out"; exit 1
+
+      - name: Create failure alert
+        if: failure()
+        uses: ./.github/actions/automation-failure-alert
+        with:
+          token: ${{ github.token }}
+          workflow: "Daily Notification Jobs"
+          job: "evening"
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
