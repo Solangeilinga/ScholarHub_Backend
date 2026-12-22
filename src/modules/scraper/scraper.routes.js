@@ -6,6 +6,7 @@ const prisma = require('../../config/db');
 const { runScraping, getScrapingStats, getScrapingRunStatus } = require('./scraper.service');
 const { authenticate, requireAdmin } = require('../../middlewares/auth.middleware');
 const logger = require('../../utils/logger');
+const { archiveExpiredScholarships } = require('../../jobs/cron');
 
 const scraperRunLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -55,6 +56,15 @@ router.get('/cron/status', (req, res) => {
   }
   return res.json({ status: getScrapingRunStatus() });
 });
+
+// Archivage quotidien déclenché séparément par GitHub Actions.
+router.post('/cron/archive', asyncHandler(async (req, res) => {
+  if (!validateCronSecret(req)) {
+    return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
+  }
+  const archivedCount = await archiveExpiredScholarships();
+  return res.json({ status: 'SUCCEEDED', archivedCount });
+}));
 
 const validateRequest = (req, res, next) => {
   const errors = validationResult(req);
