@@ -4,20 +4,20 @@ const prisma = require('../config/db')
  * Exécute une livraison une seule fois, même si GitHub Actions retente un job.
  * Une livraison SENDING abandonnée peut être reprise après 30 minutes.
  */
-const runDeliveryOnce = async ({ idempotencyKey, userId, channel, metadata = {}, send }) => {
+const createDeliveryRunner = (prismaClient) => async ({ idempotencyKey, userId, channel, metadata = {}, send }) => {
   if (!idempotencyKey || typeof send !== 'function') {
     throw new Error('idempotencyKey et fonction send obligatoires')
   }
 
   try {
-    await prisma.notificationDelivery.create({
+    await prismaClient.notificationDelivery.create({
       data: { idempotencyKey, userId, channel, metadata, status: 'SENDING' },
     })
   } catch (error) {
     if (error.code !== 'P2002') throw error
 
     const staleBefore = new Date(Date.now() - 30 * 60 * 1000)
-    const claimed = await prisma.notificationDelivery.updateMany({
+    const claimed = await prismaClient.notificationDelivery.updateMany({
       where: {
         idempotencyKey,
         OR: [
@@ -32,7 +32,7 @@ const runDeliveryOnce = async ({ idempotencyKey, userId, channel, metadata = {},
 
   try {
     await send()
-    await prisma.notificationDelivery.update({
+    await prismaClient.notificationDelivery.update({
       where: { idempotencyKey },
       data: { status: 'SENT', sentAt: new Date(), lastError: null },
     })
@@ -46,4 +46,6 @@ const runDeliveryOnce = async ({ idempotencyKey, userId, channel, metadata = {},
   }
 }
 
-module.exports = { runDeliveryOnce }
+const runDeliveryOnce = createDeliveryRunner(prisma)
+
+module.exports = { runDeliveryOnce, createDeliveryRunner }
