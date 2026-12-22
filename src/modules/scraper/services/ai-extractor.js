@@ -125,6 +125,7 @@ async function extractScholarship({ url, pageTitle, text }) {
         ? parsed.issues.join('; ').slice(0, 500)
         : null,
       rawExcerpt: text.slice(0, 800),
+      extractionEvidence,
     }
   } catch (e) {
     logger.warn(`[ai-extractor] Échec extraction ${url}: ${e.message}`)
