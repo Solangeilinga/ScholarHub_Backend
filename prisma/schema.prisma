@@ -163,6 +163,7 @@ model ScraperCandidate {
   normalizedUrl  String   @unique
   discoveredUrl  String
   officialUrl    String?
+  officialNormalizedUrl String?
   source         String
   title          String?
   status         String   @default("DISCOVERED")
@@ -176,6 +177,7 @@ model ScraperCandidate {
 
   @@index([status, nextRetryAt])
   @@index([source, lastSeenAt])
+  @@index([officialNormalizedUrl, status])
   @@index([lastSeenRunId])
   @@map("scraper_candidates")
 }
