@@ -194,6 +194,7 @@ function expandCountries(countries) {
 const TRUSTED_SOURCE_DOMAINS = [
   'campusfrance.org', 'diplomatie.gouv.fr', 'erasmus-plus.ec.europa.eu',
   'daad.de', 'chevening.org', 'mastercardfdn.org', 'au.int', 'auf.org',
+  'u-paris.fr',
   // Les agrégateurs ci-dessous servent uniquement à découvrir des annonces.
   // Ils ne sont pas les organismes financeurs et ne suffisent donc pas à autoriser
   // une publication automatique. Une annonce doit provenir d'un domaine officiel.
@@ -210,38 +211,65 @@ function isTrustedOfficialDomain(url) {
   }
 }
 
-// Les agrégateurs peuvent révéler un lien de candidature officiel.
-// On ne suit que les liens HTTPS dont le domaine figure dans la liste autorisée.
+function isPotentialInstitutionalDomain(url) {
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:') return false
+    const host = parsed.hostname.toLowerCase().replace(/^www\\./, '')
+    if (isTrustedOfficialDomain(url)) return true
+    // Les signaux institutionnels permettent une revue humaine, pas une autopublication.
+    return /(^|\\.)(edu|ac)(\\.[a-z]{2,})?$/i.test(host)
+      || /(^|\\.)(edu\\.[a-z]{2}|ac\\.[a-z]{2})$/i.test(host)
+      || /(^|[.-])(univ|universite|university|universidad|college|institute|institut)([.-]|$)/i.test(host)
+      || /\\.gouv\\.[a-z]{2,}$/i.test(host)
+      || /(^|\\.)gov\\.[a-z]{2,}$/i.test(host)
+  } catch {
+    return false
+  }
+}
+
+// On examine les liens externes pertinents, même si le bouton ne contient pas
+// exactement "Apply". Les domaines nouveaux mais plausiblement institutionnels
+// seront mis en attente de vérification humaine.
 function findOfficialApplicationUrl(candidateUrl, html$) {
-  if (isTrustedOfficialDomain(candidateUrl)) return candidateUrl
+  if (isTrustedOfficialDomain(candidateUrl) || isPotentialInstitutionalDomain(candidateUrl)) {
+    return { url: candidateUrl, trusted: isTrustedOfficialDomain(candidateUrl) }
+  }
   if (!html$) return null
 
-  const applicationTerms = /apply|application|apply now|how to apply|admissions|candidater|candidature|postuler|inscription|bewerbung/i
+  const applicationTerms = /apply|application|apply now|how to apply|admissions|candidater|candidature|postuler|inscription|bewerbung|official website|programme|program|scholarship|bourse/i
   const rejectedHosts = [
     'afterschoolafrica.com', 'scholars4dev.com', 'afri-carrieres.com',
     'greatyop.com', 'opportunitiesforafricans.com',
     'facebook.com', 'linkedin.com', 'instagram.com', 'youtube.com',
+    'x.com', 'twitter.com', 'tiktok.com', 'pinterest.com',
   ]
 
   const links = []
   html$('a[href]').each((_, element) => {
     const anchor = html$(element)
-    const label = [anchor.text(), anchor.attr('title'), anchor.attr('aria-label')]
-      .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
+    const label = [anchor.text(), anchor.attr('title'), anchor.attr('aria-label'), anchor.attr('href')]
+      .filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim()
     if (!applicationTerms.test(label)) return
 
     try {
       const target = new URL(anchor.attr('href'), candidateUrl)
-      const host = target.hostname.toLowerCase().replace(/^www\./, '')
+      const host = target.hostname.toLowerCase().replace(/^www\\./, '')
       if (target.protocol !== 'https:' || rejectedHosts.some((domain) => host === domain || host.endsWith('.' + domain))) return
-      if (!isTrustedOfficialDomain(target.toString())) return
-      links.push(target.toString())
+      if (!isPotentialInstitutionalDomain(target.toString())) return
+      links.push({
+        url: target.toString(),
+        trusted: isTrustedOfficialDomain(target.toString()),
+        score: (isTrustedOfficialDomain(target.toString()) ? 100 : 0)
+          + (/apply|application|candidature|postuler|admissions/i.test(label) ? 20 : 0),
+      })
     } catch {
       // Lien invalide : on l'ignore.
     }
   })
 
-  return [...new Set(links)][0] || null
+  links.sort((a, b) => b.score - a.score)
+  return links[0] ? { url: links[0].url, trusted: links[0].trusted } : null
 }
 
 function getSourceTrust(url) {
@@ -284,31 +312,15 @@ const executeScraping = async () => {
     processed: 0,
     inserted: 0,
     autoPublished: 0,
+    queuedForReview: 0,
     ignoredUnreliable: 0,
     notAScholarship: 0,
     duplicates: 0,
     errors: 0,
   }
 
-  // Nettoyage de la file historique : les annonces issues du scraper qui
-  // étaient en attente sous l'ancien workflow ne doivent plus demander
-  // d'approbation humaine. On les conserve pour audit, mais elles restent
-  // non publiées et passent en REJECTED. Les fiches non issues du scraper
-  // (scrapedAt = null) ne sont pas touchées.
-  const legacyPending = await prisma.scholarship.updateMany({
-    where: {
-      status: 'PENDING',
-      scrapedAt: { not: null },
-      verifiedBy: null,
-    },
-    data: {
-      status: 'REJECTED',
-      isActive: false,
-    },
-  })
-  if (legacyPending.count > 0) {
-    logger.info(`[scraper.service] ${legacyPending.count} anciennes annonces en attente archivées sans publication`)
-  }
+  // Les annonces PENDING issues du scraper sont conservées pour la revue humaine.
+  // Ne jamais les rejeter automatiquement au lancement suivant.
 
   const candidates = await collectCandidateLinks()
   results.candidatesFound = candidates.length
@@ -337,12 +349,13 @@ const executeScraping = async () => {
 
       // La page d'un agrégateur sert à découvrir l'annonce, pas à faire autorité.
       // L'extraction est réalisée depuis le lien de candidature hébergé sur un domaine officiel.
-      const officialApplicationUrl = findOfficialApplicationUrl(candidate.link, page.html$)
-      if (!officialApplicationUrl) {
+      const officialSource = findOfficialApplicationUrl(candidate.link, page.html$)
+      if (!officialSource) {
         results.ignoredUnreliable++
-        logger.info(`[scraper.service] Aucun lien de candidature officiel reconnu : ${candidate.link}`)
+        logger.info(`[scraper.service] Aucun lien institutionnel exploitable reconnu : ${candidate.link}`)
         return
       }
+      const officialApplicationUrl = officialSource.url
 
       const officialPage = officialApplicationUrl === candidate.link
         ? page
@@ -387,33 +400,47 @@ const executeScraping = async () => {
       const extractionIsReliable = hasReliableExtraction(extracted)
       const deadlineIsSafe = Boolean(deadline) && !extracted.deadlineWasPast
 
-      // Publication automatique dès 85 %, sous réserve des contrôles de qualité.
-      // Les annonces qui échouent sont ignorées : aucune validation manuelle.
-      const canAutoPublish = confidenceScore >= 0.85
+      // Publication automatique uniquement pour les domaines déjà vérifiés
+      // et les annonces dont toutes les informations essentielles sont explicites.
+      const canAutoPublish = officialSource.trusted
+        && confidenceScore >= 0.85
         && sourceTrust === 'TRUSTED'
         && extractionIsReliable
         && extracted.providerWasExtracted
         && extracted.descriptionWasExtracted
         && extracted.typeIsExplicit
         && deadlineIsSafe
-        && Boolean(officialApplicationUrl)
 
-      if (!canAutoPublish) {
+      // Une source institutionnelle nouvelle ou une fiche incomplète mais crédible
+      // est conservée en PENDING pour contrôle humain au lieu d'être jetée.
+      const canQueueForReview = !canAutoPublish
+        && confidenceScore >= 0.55
+        && extracted.providerWasExtracted
+        && extracted.descriptionWasExtracted
+        && !extracted.deadlineWasPast
+        && isPotentialInstitutionalDomain(officialApplicationUrl)
+
+      if (!canAutoPublish && !canQueueForReview) {
         results.ignoredUnreliable++
         const reasons = []
-        if (confidenceScore < 0.85) reasons.push(`confiance ${Math.round(confidenceScore * 100)}% (<85%)`)
-        if (sourceTrust !== 'TRUSTED') reasons.push('source non reconnue')
-        if (!extractionIsReliable) reasons.push('informations incomplètes ou incohérentes')
+        if (confidenceScore < 0.55) reasons.push(`confiance trop faible (${Math.round(confidenceScore * 100)}%)`)
+        if (!officialSource.trusted) reasons.push('domaine institutionnel à confirmer')
         if (!extracted.providerWasExtracted) reasons.push('organisme non identifié')
         if (!extracted.descriptionWasExtracted) reasons.push('description insuffisante')
-        if (!extracted.typeIsExplicit) reasons.push('type de financement non confirmé')
         if (!deadline) reasons.push('date limite absente ou non vérifiable')
         else if (extracted.deadlineWasPast) reasons.push('date limite déjà passée')
-        logger.info(`[scraper.service] Annonce ignorée (${reasons.join(', ')}) : ${candidate.link}`)
+        logger.info(`[scraper.service] Annonce écartée (${reasons.join(', ')}): ${candidate.link}`)
         const reservationIndex = knownScholarships.indexOf(reservedScholarship)
         if (reservationIndex !== -1) knownScholarships.splice(reservationIndex, 1)
         return
       }
+
+      const reviewReasons = []
+      if (!officialSource.trusted) reviewReasons.push('nouveau domaine institutionnel à valider')
+      if (confidenceScore < 0.85) reviewReasons.push(`confiance IA ${Math.round(confidenceScore * 100)}%`)
+      if (!extractionIsReliable) reviewReasons.push('éligibilité ou informations à vérifier')
+      if (!extracted.typeIsExplicit) reviewReasons.push('type de financement à confirmer')
+      if (!deadline) reviewReasons.push('date limite absente ou non vérifiable')
 
       await prisma.scholarship.create({
         data: {
@@ -434,16 +461,17 @@ const executeScraping = async () => {
           requirements: extracted.requirements,
           source: candidate.source,
           scrapedAt: new Date(),
-          status: 'APPROVED',
-          isActive: true,
+          status: canAutoPublish ? 'APPROVED' : 'PENDING',
+          isActive: canAutoPublish,
           confidenceScore,
           rawExcerpt: extracted.rawExcerpt,
-          extractionNotes,
+          extractionNotes: [extractionNotes, ...reviewReasons].filter(Boolean).join('; ').slice(0, 500) || null,
         },
       })
 
       results.inserted++
-      results.autoPublished++
+      if (canAutoPublish) results.autoPublished++
+      else results.queuedForReview++
     } catch (e) {
       if (reservedScholarship) {
         const reservationIndex = knownScholarships.indexOf(reservedScholarship)
@@ -548,7 +576,7 @@ const getScrapingStats = async () => {
       discoveryProvider: process.env.BRAVE_SEARCH_API_KEY ? 'BRAVE' :
         (process.env.GOOGLE_CSE_API_KEY && process.env.GOOGLE_CSE_CX ? 'GOOGLE_CSE' : 'NONE'),
       activeSources: LISTING_SCRAPERS.map((scraper) => scraper.name),
-      sourcePolicy: 'Les portails d’agrégation servent à découvrir les annonces. La publication automatique est réservée aux pages hébergées sur un domaine officiel reconnu.',
+      sourcePolicy: 'Découverte large via agrégateurs et recherche Web ; domaines vérifiés publiés automatiquement si les données sont complètes, nouveaux domaines institutionnels placés en attente de revue humaine.',
       maxCandidatesPerRun: MAX_CANDIDATES_PER_RUN,
       schedule: 'Tous les jours à 03:00 (Africa/Abidjan)',
     },
