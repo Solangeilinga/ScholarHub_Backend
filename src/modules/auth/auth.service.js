@@ -35,7 +35,7 @@ const register = async ({ name, email, password, country, recoveryQuestion, reco
     },
     select: {
       id: true, name: true, email: true, country: true, role: true,
-      tokenVersion: true, createdAt: true,
+      tokenVersion: true, createdAt: true, recoveryQuestion: true,
     },
   });
 
