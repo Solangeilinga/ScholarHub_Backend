@@ -35,7 +35,7 @@ Chaque workflow peut aussi être lancé manuellement depuis l'onglet Actions.
 - Notifications : endpoints `POST /api/admin/scraper/cron/notifications/deadlines`, `/new-scholarships`, `/evening`, puis `GET /api/admin/scraper/cron/job-status?runId=<id>`.
 - Les endpoints cron exigent l'en-tête `x-scraper-cron-secret`.
 - Les runs sont conservés dans `automation_runs`; les candidats dans `scraper_candidates`; les livraisons dans `notification_deliveries`.
-- Les fiches scrapées contiennent `extractionEvidence` : citations extraites pour les champs clés, URL et titre de la page officielle. Une citation n'est marquée vérifiée que si elle est retrouvée dans le texte récupéré ; cela ne remplace pas la validation humaine.
+- Les fiches scrapées contiennent `extractionEvidence` : citations extraites pour les champs clés, URL et titre de la page officielle. Une citation n'est marquée vérifiée que si elle est retrouvée dans le texte récupéré. La publication automatique exige des preuves vérifiées pour tous les champs essentiels et les valeurs optionnelles renseignées ; sinon la fiche reste en revue humaine.
 - Les workflows de scraping, d'archivage et de notifications créent ou mettent à jour une issue GitHub `[ScholarHub] Échec automatisation — ...` en cas d'échec. Consulter cette issue et le lien de run pour diagnostiquer.
 - Une livraison en échec peut être relancée : une clé déjà marquée SENT ne sera pas renvoyée, une clé FAILED peut être reprise.
 - Un verrou RUNNING abandonné est automatiquement libéré après 90 minutes pour le scraper et 2 heures pour les autres jobs.
