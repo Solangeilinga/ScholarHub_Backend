@@ -233,7 +233,7 @@ function isPotentialInstitutionalDomain(url) {
 // seront mis en attente de vérification humaine.
 function findOfficialApplicationUrl(candidateUrl, html$) {
   if (isTrustedOfficialDomain(candidateUrl) || isPotentialInstitutionalDomain(candidateUrl)) {
-    return { url: candidateUrl, trusted: isTrustedOfficialDomain(candidateUrl) }
+    return { url: candidateUrl, trusted: isTrustedOfficialDomain(candidateUrl), reviewable: true }
   }
   if (!html$) return null
 
@@ -256,11 +256,13 @@ function findOfficialApplicationUrl(candidateUrl, html$) {
       const target = new URL(anchor.attr('href'), candidateUrl)
       const host = target.hostname.toLowerCase().replace(/^www\\./, '')
       if (target.protocol !== 'https:' || rejectedHosts.some((domain) => host === domain || host.endsWith('.' + domain))) return
-      if (!isPotentialInstitutionalDomain(target.toString())) return
+      const trusted = isTrustedOfficialDomain(target.toString())
+      const institutional = isPotentialInstitutionalDomain(target.toString())
       links.push({
         url: target.toString(),
-        trusted: isTrustedOfficialDomain(target.toString()),
-        score: (isTrustedOfficialDomain(target.toString()) ? 100 : 0)
+        trusted,
+        reviewable: true,
+        score: (trusted ? 100 : 0) + (institutional ? 10 : 0)
           + (/apply|application|candidature|postuler|admissions/i.test(label) ? 20 : 0),
       })
     } catch {
@@ -269,7 +271,7 @@ function findOfficialApplicationUrl(candidateUrl, html$) {
   })
 
   links.sort((a, b) => b.score - a.score)
-  return links[0] ? { url: links[0].url, trusted: links[0].trusted } : null
+  return links[0] ? { url: links[0].url, trusted: links[0].trusted, reviewable: links[0].reviewable } : null
 }
 
 function getSourceTrust(url) {
@@ -418,7 +420,7 @@ const executeScraping = async () => {
         && extracted.providerWasExtracted
         && extracted.descriptionWasExtracted
         && !extracted.deadlineWasPast
-        && isPotentialInstitutionalDomain(officialApplicationUrl)
+        && officialSource.reviewable
 
       if (!canAutoPublish && !canQueueForReview) {
         results.ignoredUnreliable++
