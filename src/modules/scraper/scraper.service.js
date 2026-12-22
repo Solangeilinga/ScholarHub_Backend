@@ -227,12 +227,12 @@ function findOfficialApplicationUrl(candidateUrl, html$) {
   html$('a[href]').each((_, element) => {
     const anchor = html$(element)
     const label = [anchor.text(), anchor.attr('title'), anchor.attr('aria-label')]
-      .filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim()
+      .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
     if (!applicationTerms.test(label)) return
 
     try {
       const target = new URL(anchor.attr('href'), candidateUrl)
-      const host = target.hostname.toLowerCase().replace(/^www\\./, '')
+      const host = target.hostname.toLowerCase().replace(/^www\./, '')
       if (target.protocol !== 'https:' || rejectedHosts.some((domain) => host === domain || host.endsWith('.' + domain))) return
       if (!isTrustedOfficialDomain(target.toString())) return
       links.push(target.toString())
