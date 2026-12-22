@@ -1,0 +1,38 @@
+name: Archive Expired Scholarships
+
+on:
+  schedule:
+    # 04:00 UTC = 04:00 in Africa/Abidjan
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scholarhub-archive-expired
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Archive expired scholarships
+        env:
+          SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+        run: |
+          if [ -z "$SCRAPER_CRON_SECRET" ]; then
+            echo "::error::GitHub secret SCRAPER_CRON_SECRET is not configured."
+            exit 1
+          fi
+
+          response=$(curl --fail-with-body --show-error --silent \
+            --max-time 120 \
+            --request POST \
+            --header "Content-Type: application/json" \
+            --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+            --data '{}' \
+            "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/archive")
+          echo "$response"
+          echo "$response" | jq -e '.status == "SUCCEEDED" and (.archivedCount | type == "number")' >/dev/null
