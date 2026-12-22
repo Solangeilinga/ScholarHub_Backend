@@ -240,7 +240,7 @@ const archiveExpiredScholarships = async () => {
     return result.count;
   } catch (error) {
     logger.error(`❌ Échec de l'archivage automatique des bourses expirées : ${error.message}`);
-    return 0;
+    throw error;
   }
 };
 
