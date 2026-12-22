@@ -557,7 +557,7 @@ const executeScraping = async (runId) => {
  * instances ou deux déclenchements GitHub Actions de lancer le même scraper.
  * Un verrou vieux de 90 minutes est considéré abandonné après crash/redémarrage.
  */
-const runScraping = async () => {
+const acquireScraperRun = async () => {
   const staleBefore = new Date(Date.now() - 90 * 60 * 1000)
   await prisma.automationRun.updateMany({
     where: { lockKey: 'scraper', status: 'RUNNING', startedAt: { lt: staleBefore } },
@@ -569,19 +569,20 @@ const runScraping = async () => {
     },
   })
 
-  let run
   try {
-    run = await prisma.automationRun.create({
+    return await prisma.automationRun.create({
       data: { type: 'SCRAPER', status: 'RUNNING', lockKey: 'scraper' },
     })
   } catch (error) {
     if (error.code === 'P2002') {
       logger.warn('[scraper.service] Exécution ignorée : un run est déjà actif dans PostgreSQL')
-      return { skipped: true, reason: 'SCRAPING_ALREADY_RUNNING' }
+      return null
     }
     throw error
   }
+}
 
+const executePersistedRun = async (run) => {
   const startedAtMs = Date.now()
   try {
     const result = await executeScraping(run.id)
@@ -599,11 +600,27 @@ const runScraping = async () => {
   }
 }
 
-const getScrapingRunStatus = async () => {
-  const run = await prisma.automationRun.findFirst({
-    where: { type: 'SCRAPER' },
-    orderBy: { startedAt: 'desc' },
+const startScraping = async () => {
+  const run = await acquireScraperRun()
+  if (!run) return { skipped: true, reason: 'SCRAPING_ALREADY_RUNNING' }
+
+  // La ligne RUNNING existe déjà en base avant que la route réponde 202.
+  executePersistedRun(run).catch((error) => {
+    logger.error('[scraper.service] Échec du scraping en arrière-plan', { runId: run.id, message: error.message, stack: error.stack })
   })
+  return { started: true, runId: run.id }
+}
+
+const runScraping = async () => {
+  const run = await acquireScraperRun()
+  if (!run) return { skipped: true, reason: 'SCRAPING_ALREADY_RUNNING' }
+  return executePersistedRun(run)
+}
+
+const getScrapingRunStatus = async (runId = null) => {
+  const run = runId
+    ? await prisma.automationRun.findUnique({ where: { id: runId } })
+    : await prisma.automationRun.findFirst({ where: { type: 'SCRAPER' }, orderBy: { startedAt: 'desc' } })
   if (!run) return { state: 'IDLE', startedAt: null, finishedAt: null, durationMs: null, lastResult: null, lastError: null }
   return {
     id: run.id,
@@ -655,4 +672,4 @@ const getScrapingStats = async () => {
   }
 }
 
-module.exports = { runScraping, getScrapingStats, getScrapingRunStatus }
+module.exports = { runScraping, startScraping, getScrapingStats, getScrapingRunStatus }
