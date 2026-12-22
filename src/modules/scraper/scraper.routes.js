@@ -3,7 +3,7 @@ const { body, param, validationResult } = require('express-validator');
 const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const prisma = require('../../config/db');
-const { runScraping, getScrapingStats, getScrapingRunStatus } = require('./scraper.service');
+const { startScraping, getScrapingStats, getScrapingRunStatus } = require('./scraper.service');
 const { authenticate, requireAdmin } = require('../../middlewares/auth.middleware');
 const logger = require('../../utils/logger');
 const { archiveExpiredScholarships, sendDeadlineReminders, notifyNewScholarships, sendEveningReminder } = require('../../jobs/cron');
@@ -38,23 +38,20 @@ router.post('/cron', asyncHandler(async (req, res) => {
     return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
   }
 
-  const current = await getScrapingRunStatus();
-  if (current.state === 'RUNNING') {
+  const started = await startScraping();
+  if (started.skipped) {
+    const current = await getScrapingRunStatus();
     return res.status(409).json({ message: 'Un scraping est déjà en cours', status: current });
   }
 
-  runScraping().catch((error) => {
-    logger.error('Échec du scraping automatique', { message: error.message, stack: error.stack });
-  });
-
-  return res.status(202).json({ message: 'Scraping accepté', status: 'RUNNING' });
+  return res.status(202).json({ message: 'Scraping accepté', runId: started.runId, status: 'RUNNING' });
 }));
 
 router.get('/cron/status', asyncHandler(async (req, res) => {
   if (!validateCronSecret(req)) {
     return res.status(401).json({ error: 'Consultation automatique non autorisée' });
   }
-  return res.json({ status: await getScrapingRunStatus() });
+  return res.json({ status: await getScrapingRunStatus(req.query.runId || null) });
 }));
 
 // Archivage quotidien déclenché séparément par GitHub Actions.
@@ -99,12 +96,11 @@ const scholarshipIdValidation = [
 ];
 
 // Lancer le scraping manuellement : la tâche s'exécute en arrière-plan.
-router.post('/run', authenticate, requireAdmin, scraperRunLimiter, (req, res) => {
-  res.status(202).json({ message: 'Scraping lancé en arrière-plan' });
-  runScraping().catch((error) => {
-    logger.error('Échec du scraping manuel', { message: error.message, stack: error.stack });
-  });
-});
+router.post('/run', authenticate, requireAdmin, scraperRunLimiter, asyncHandler(async (req, res) => {
+  const started = await startScraping();
+  if (started.skipped) return res.status(409).json({ error: 'Un scraping est déjà en cours.' });
+  return res.status(202).json({ message: 'Scraping lancé en arrière-plan', runId: started.runId });
+}));
 
 router.get('/stats', authenticate, requireAdmin, asyncHandler(async (req, res) => {
   const stats = await getScrapingStats();
