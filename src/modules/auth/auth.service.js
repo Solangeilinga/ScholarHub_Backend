@@ -91,7 +91,7 @@ const setRecoveryQuestion = async (userId, recoveryQuestion, recoveryAnswer) => 
   const recoveryAnswerHash = await bcrypt.hash(normalizeAnswer(recoveryAnswer), 12);
   await prisma.user.update({
     where: { id: userId },
-    data: { recoveryQuestion, recoveryAnswerHash },
+    data: { recoveryQuestion, recoveryAnswerHash, recoveryFailedAttempts: 0, recoveryLockedUntil: null },
   });
 };
 
@@ -102,14 +102,37 @@ const resetPasswordWithAnswer = async ({ email, recoveryAnswer, password }) => {
     throw new AppError('Email ou réponse secrète incorrecte', 400);
   }
 
+  if (user.recoveryLockedUntil && user.recoveryLockedUntil > new Date()) {
+    throw new AppError('Trop de réponses incorrectes. Réessayez dans 30 minutes.', 429);
+  }
+
   const validAnswer = await bcrypt.compare(normalizeAnswer(recoveryAnswer), user.recoveryAnswerHash);
-  if (!validAnswer) throw new AppError('Email ou réponse secrète incorrecte', 400);
+  if (!validAnswer) {
+    const updatedUser = await prisma.user.update({
+      where: { id: user.id },
+      data: { recoveryFailedAttempts: { increment: 1 } },
+      select: { recoveryFailedAttempts: true },
+    });
+    if (updatedUser.recoveryFailedAttempts >= 5) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          recoveryFailedAttempts: 0,
+          recoveryLockedUntil: new Date(Date.now() + 30 * 60 * 1000),
+        },
+      });
+      throw new AppError('Trop de réponses incorrectes. Réessayez dans 30 minutes.', 429);
+    }
+    throw new AppError('Email ou réponse secrète incorrecte', 400);
+  }
 
   const passwordHash = await bcrypt.hash(password, 12);
   await prisma.user.update({
     where: { id: user.id },
     data: {
       passwordHash,
+      recoveryFailedAttempts: 0,
+      recoveryLockedUntil: null,
       resetPasswordToken: null,
       resetPasswordTokenExpiresAt: null,
       tokenVersion: { increment: 1 },
