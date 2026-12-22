@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Archive expired scholarships
+      - name: Start and monitor archive job
         env:
           SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
         run: |
@@ -27,16 +27,40 @@ jobs:
             echo "::error::GitHub secret SCRAPER_CRON_SECRET is not configured."
             exit 1
           fi
-
-          response=$(curl --fail-with-body --show-error --silent \
-            --max-time 120 \
+          start=$(curl --fail-with-body --show-error --silent --max-time 60 \
             --request POST \
             --header "Content-Type: application/json" \
             --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
             --data '{}' \
             "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/archive")
-          echo "$response"
-          echo "$response" | jq -e '.status == "SUCCEEDED" and (.archivedCount | type == "number")' >/dev/null
+          echo "$start"
+          run_id=$(echo "$start" | jq -r '.runId // empty')
+          if [ -z "$run_id" ]; then
+            echo "::error::Archive trigger did not return a run ID."
+            exit 1
+          fi
+          for attempt in $(seq 1 40); do
+            status=$(curl --fail-with-body --show-error --silent --max-time 45 \
+              --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
+              "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/job-status?runId=$run_id")
+            state=$(echo "$status" | jq -r '.status.state // "UNKNOWN"')
+            echo "Archive state: $state ($attempt/40)"
+            if [ "$state" = "SUCCEEDED" ]; then
+              echo "$status" | jq '.status.result'
+              exit 0
+            fi
+            if [ "$state" = "FAILED" ]; then
+              echo "$status"
+              exit 1
+            fi
+            if [ "$state" != "RUNNING" ]; then
+              echo "$status"
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "::error::Archive job timed out."
+          exit 1
 
       - name: Create failure alert
         if: failure()
