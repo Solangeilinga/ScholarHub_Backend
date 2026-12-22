@@ -69,10 +69,13 @@ jobs:
             if [ "$status" = "SUCCEEDED" ]; then
               errors=$(echo "$response" | jq -r '.status.lastResult.errors // 0')
               candidates=$(echo "$response" | jq -r '.status.lastResult.candidatesFound // 0')
-              if [ "$errors" -gt 0 ] || [ "$candidates" -eq 0 ]; then
-                echo "::error::Scraper finished with errors or no discovered candidates."
+              if [ "$errors" -gt 0 ]; then
+                echo "::error::Scraper finished with candidate processing errors."
                 echo "$response"
                 exit 1
+              fi
+              if [ "$candidates" -eq 0 ]; then
+                echo "No new candidate found today; discovery completed without new announcements."
               fi
               exit 0
             fi
