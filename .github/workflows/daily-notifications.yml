@@ -46,14 +46,14 @@ jobs:
           done
           echo "::error::Deadline reminders timed out"; exit 1
 
-    - name: Create failure alert
-      if: failure()
-      uses: ./.github/actions/automation-failure-alert
-      with:
-        token: ${{ github.token }}
-        workflow: "Daily Notification Jobs"
-        job: "deadlines"
-        run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      - name: Create failure alert
+        if: failure()
+        uses: ./.github/actions/automation-failure-alert
+        with:
+          token: ${{ github.token }}
+          workflow: "Daily Notification Jobs"
+          job: "deadlines"
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
   new-scholarships:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '19 9 * * *'
@@ -84,14 +84,14 @@ jobs:
           done
           echo "::error::New scholarship notifications timed out"; exit 1
 
-    - name: Create failure alert
-      if: failure()
-      uses: ./.github/actions/automation-failure-alert
-      with:
-        token: ${{ github.token }}
-        workflow: "Daily Notification Jobs"
-        job: "new-scholarships"
-        run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      - name: Create failure alert
+        if: failure()
+        uses: ./.github/actions/automation-failure-alert
+        with:
+          token: ${{ github.token }}
+          workflow: "Daily Notification Jobs"
+          job: "new-scholarships"
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
   evening:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 20 * * *'
@@ -122,11 +122,11 @@ jobs:
           done
           echo "::error::Evening reminders timed out"; exit 1
 
-    - name: Create failure alert
-      if: failure()
-      uses: ./.github/actions/automation-failure-alert
-      with:
-        token: ${{ github.token }}
-        workflow: "Daily Notification Jobs"
-        job: "evening"
-        run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      - name: Create failure alert
+        if: failure()
+        uses: ./.github/actions/automation-failure-alert
+        with:
+          token: ${{ github.token }}
+          workflow: "Daily Notification Jobs"
+          job: "evening"
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
