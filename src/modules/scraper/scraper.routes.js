@@ -7,6 +7,19 @@ const { runScraping, getScrapingStats } = require('./scraper.service');
 const { authenticate, requireAdmin } = require('../../middlewares/auth.middleware');
 const logger = require('../../utils/logger');
 
+const scraperRunLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user.id,
+  message: { error: 'Une exécution du scraper a déjà été demandée récemment. Réessayez dans 15 minutes.' },
+});
+
+const asyncHandler = (handler) => (req, res, next) => {
+  Promise.resolve(handler(req, res, next)).catch(next);
+};
+
 // Déclenchement quotidien depuis GitHub Actions (Render Free peut s'endormir).
 // Le secret doit être identique dans Render et dans les secrets GitHub Actions.
 router.post('/cron', asyncHandler(async (req, res) => {
@@ -25,19 +38,6 @@ router.post('/cron', asyncHandler(async (req, res) => {
   }
   return res.status(200).json({ message: 'Scraping terminé', result });
 }));
-
-const scraperRunLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 1,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: (req) => req.user.id,
-  message: { error: 'Une exécution du scraper a déjà été demandée récemment. Réessayez dans 15 minutes.' },
-});
-
-const asyncHandler = (handler) => (req, res, next) => {
-  Promise.resolve(handler(req, res, next)).catch(next);
-};
 
 const validateRequest = (req, res, next) => {
   const errors = validationResult(req);
