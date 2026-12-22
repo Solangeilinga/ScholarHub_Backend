@@ -264,6 +264,16 @@ function findOfficialApplicationUrl(candidateUrl, html$) {
   return links[0] || null
 }
 
+function hasVerifiedEvidence(extracted) {
+  const evidence = extracted.extractionEvidence || {}
+  const requiredFields = ['title', 'provider', 'description', 'countries', 'type', 'deadline']
+  if (extracted.amount !== null && extracted.amount !== undefined) requiredFields.push('amount')
+  if (extracted.currency) requiredFields.push('currency')
+  if (Array.isArray(extracted.benefits) && extracted.benefits.length) requiredFields.push('benefits')
+  if (extracted.requirements) requiredFields.push('requirements')
+  return requiredFields.every((field) => evidence[field]?.verified === true)
+}
+
 function hasReliableExtraction(extracted) {
   const validCountries = new Set(ALL_AFRICAN_COUNTRY_CODES)
   const countriesAreValid = Array.isArray(extracted.countries)
@@ -452,6 +462,7 @@ const executeScraping = async (runId) => {
 
       const sourceTrust = getSourceTrust(officialApplicationUrl)
       const extractionIsReliable = hasReliableExtraction(extracted)
+      const evidenceIsComplete = hasVerifiedEvidence(extracted)
       const deadlineIsSafe = Boolean(deadline) && !extracted.deadlineWasPast
 
       // Publication automatique uniquement pour les domaines déjà vérifiés
@@ -463,6 +474,7 @@ const executeScraping = async (runId) => {
         && extracted.providerWasExtracted
         && extracted.descriptionWasExtracted
         && extracted.typeIsExplicit
+        && evidenceIsComplete
         && deadlineIsSafe
 
       // Une source institutionnelle nouvelle ou une fiche incomplète mais crédible
@@ -496,6 +508,7 @@ const executeScraping = async (runId) => {
       if (!extractionIsReliable) reviewReasons.push('éligibilité ou informations à vérifier')
       if (!extracted.typeIsExplicit) reviewReasons.push('type de financement à confirmer')
       if (!deadline) reviewReasons.push('date limite absente ou non vérifiable')
+      if (!evidenceIsComplete) reviewReasons.push('preuves textuelles incomplètes : validation humaine obligatoire')
 
       await prisma.scholarship.create({
         data: {
