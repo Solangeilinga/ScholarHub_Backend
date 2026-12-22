@@ -42,7 +42,12 @@ router.post('/cron', asyncHandler(async (req, res) => {
   const started = await startScraping();
   if (started.skipped) {
     const current = await getScrapingRunStatus();
-    return res.status(409).json({ message: 'Un scraping est déjà en cours', status: current });
+    return res.status(202).json({
+      message: 'Un scraping est déjà en cours ; suivi de cette exécution.',
+      runId: current.id,
+      status: 'RUNNING',
+      alreadyRunning: true,
+    });
   }
 
   return res.status(202).json({ message: 'Scraping accepté', runId: started.runId, status: 'RUNNING' });
