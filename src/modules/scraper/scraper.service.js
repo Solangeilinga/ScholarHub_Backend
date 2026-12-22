@@ -194,8 +194,9 @@ function expandCountries(countries) {
 const TRUSTED_SOURCE_DOMAINS = [
   'campusfrance.org', 'diplomatie.gouv.fr', 'erasmus-plus.ec.europa.eu',
   'daad.de', 'chevening.org', 'mastercardfdn.org', 'au.int', 'auf.org',
-  'scholars4dev.com', 'afterschoolafrica.com', 'afri-carrieres.com',
-  'greatyop.com', 'opportunitiesforafricans.com',
+  // Les agrégateurs ci-dessous servent uniquement à découvrir des annonces.
+  // Ils ne sont pas les organismes financeurs et ne suffisent donc pas à autoriser
+  // une publication automatique. Une annonce doit provenir d'un domaine officiel.
 ]
 
 function getSourceTrust(url) {
@@ -443,13 +444,17 @@ const runScraping = async () => {
 }
 
 const getScrapingStats = async () => {
-  const [pending, approved, rejected, total, avgConfidence] = await Promise.all([
+  const scrapedWhere = { scrapedAt: { not: null } }
+  const [pending, approved, rejected, total, scrapedApproved, scrapedRejected, scrapedPending, avgConfidence] = await Promise.all([
     prisma.scholarship.count({ where: { status: 'PENDING' } }),
     prisma.scholarship.count({ where: { status: 'APPROVED' } }),
     prisma.scholarship.count({ where: { status: 'REJECTED' } }),
-    prisma.scholarship.count({ where: { scrapedAt: { not: null } } }),
+    prisma.scholarship.count({ where: scrapedWhere }),
+    prisma.scholarship.count({ where: { ...scrapedWhere, status: 'APPROVED' } }),
+    prisma.scholarship.count({ where: { ...scrapedWhere, status: 'REJECTED' } }),
+    prisma.scholarship.count({ where: { ...scrapedWhere, status: 'PENDING' } }),
     prisma.scholarship.aggregate({
-      where: { scrapedAt: { not: null }, confidenceScore: { not: null } },
+      where: { ...scrapedWhere, confidenceScore: { not: null } },
       _avg: { confidenceScore: true },
     }),
   ])
@@ -458,6 +463,10 @@ const getScrapingStats = async () => {
     approved,
     rejected,
     total,
+    scrapedApproved,
+    scrapedRejected,
+    scrapedPending,
+    approvedManual: Math.max(0, approved - scrapedApproved),
     avgConfidence: avgConfidence._avg.confidenceScore,
     automation: {
       run: {
@@ -473,6 +482,7 @@ const getScrapingStats = async () => {
       discoveryProvider: process.env.BRAVE_SEARCH_API_KEY ? 'BRAVE' :
         (process.env.GOOGLE_CSE_API_KEY && process.env.GOOGLE_CSE_CX ? 'GOOGLE_CSE' : 'NONE'),
       activeSources: LISTING_SCRAPERS.map((scraper) => scraper.name),
+      sourcePolicy: 'Les portails d’agrégation servent à découvrir les annonces. La publication automatique est réservée aux pages hébergées sur un domaine officiel reconnu.',
       maxCandidatesPerRun: MAX_CANDIDATES_PER_RUN,
       schedule: 'Tous les jours à 03:00 (Africa/Abidjan)',
     },
