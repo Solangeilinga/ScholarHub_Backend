@@ -635,7 +635,11 @@ const getScrapingRunStatus = async (runId = null) => {
 
 const getScrapingStats = async () => {
   const scrapedWhere = { scrapedAt: { not: null } }
-  const [pending, approved, rejected, total, scrapedApproved, scrapedRejected, scrapedPending, avgConfidence] = await Promise.all([
+  const [
+    pending, approved, rejected, total, scrapedApproved, scrapedRejected, scrapedPending,
+    avgConfidence, candidateTotal, candidatePending, candidateErrors, candidateUnverified,
+    failedDeliveries, recentRuns,
+  ] = await Promise.all([
     prisma.scholarship.count({ where: { status: 'PENDING' } }),
     prisma.scholarship.count({ where: { status: 'APPROVED' } }),
     prisma.scholarship.count({ where: { status: 'REJECTED' } }),
@@ -646,6 +650,17 @@ const getScrapingStats = async () => {
     prisma.scholarship.aggregate({
       where: { ...scrapedWhere, confidenceScore: { not: null } },
       _avg: { confidenceScore: true },
+    }),
+    prisma.scraperCandidate.count(),
+    prisma.scraperCandidate.count({ where: { status: 'PENDING' } }),
+    prisma.scraperCandidate.count({ where: { status: 'ERROR' } }),
+    prisma.scraperCandidate.count({ where: { status: 'UNVERIFIED' } }),
+    prisma.notificationDelivery.count({ where: { status: 'FAILED' } }),
+    prisma.automationRun.findMany({
+      where: { type: 'SCRAPER' },
+      orderBy: { startedAt: 'desc' },
+      take: 10,
+      select: { id: true, status: true, startedAt: true, finishedAt: true, durationMs: true, error: true },
     }),
   ])
   return {
@@ -660,6 +675,9 @@ const getScrapingStats = async () => {
     avgConfidence: avgConfidence._avg.confidenceScore,
     automation: {
       run: await getScrapingRunStatus(),
+      recentRuns,
+      candidates: { total: candidateTotal, pending: candidatePending, errors: candidateErrors, unverified: candidateUnverified },
+      failedDeliveries,
       aiExtractionReady: hasAiProvider,
       webDiscoveryReady: Boolean(process.env.BRAVE_SEARCH_API_KEY || (process.env.GOOGLE_CSE_API_KEY && process.env.GOOGLE_CSE_CX)),
       discoveryProvider: process.env.BRAVE_SEARCH_API_KEY ? 'BRAVE' :
@@ -667,7 +685,7 @@ const getScrapingStats = async () => {
       activeSources: LISTING_SCRAPERS.map((scraper) => scraper.name),
       sourcePolicy: 'Découverte large via agrégateurs et recherche Web ; domaines vérifiés publiés automatiquement si les données sont complètes, nouveaux domaines institutionnels placés en attente de revue humaine.',
       maxCandidatesPerRun: MAX_CANDIDATES_PER_RUN,
-      schedule: 'Tous les jours à 03:00 (Africa/Abidjan)',
+      schedule: 'Tous les jours à 03:17 (Africa/Abidjan)',
     },
   }
 }
