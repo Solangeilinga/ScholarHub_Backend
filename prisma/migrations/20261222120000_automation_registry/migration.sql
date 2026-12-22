@@ -57,3 +57,5 @@ CREATE INDEX "notification_deliveries_status_createdAt_idx" ON "notification_del
 
 ALTER TABLE "notifications" ADD COLUMN "idempotencyKey" TEXT;
 CREATE UNIQUE INDEX "notifications_idempotencyKey_key" ON "notifications"("idempotencyKey");
+
+ALTER TABLE "scholarships" ADD COLUMN "extractionEvidence" JSONB;
