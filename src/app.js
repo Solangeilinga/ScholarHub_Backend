@@ -35,6 +35,11 @@ const allowedOrigins = [
   .map((origin) => origin.trim().replace(/\/$/, ''))
   .filter(Boolean);
 
+// Diagnostic temporaire : vérifier les origines réellement chargées par Render.
+logger.info(`CORS_ORIGINS brut: ${JSON.stringify(process.env.CORS_ORIGINS || '')}`);
+logger.info(`FRONTEND_URL: ${JSON.stringify(process.env.FRONTEND_URL || '')}`);
+logger.info(`Origines autorisées: ${JSON.stringify(allowedOrigins)}`);
+
 // En production, refuser de démarrer avec une configuration d'authentification
 // ou des origines web manifestement dangereuses/incomplètes.
 if (process.env.NODE_ENV === 'production') {
