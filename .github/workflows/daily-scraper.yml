@@ -41,17 +41,24 @@ jobs:
             "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron")
           echo "$response"
           echo "$response" > scraper-start.json
+          run_id=$(echo "$response" | jq -r '.runId // empty')
+          if [ -z "$run_id" ]; then
+            echo "::error::Scraper trigger did not return a run ID."
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
       - name: Wait for scraper and validate result
         env:
           SCRAPER_CRON_SECRET: ${{ secrets.SCRAPER_CRON_SECRET }}
+          RUN_ID: ${{ steps.start.outputs.run_id }}
         run: |
           status=""
           for attempt in $(seq 1 120); do
             response=$(curl --fail-with-body --show-error --silent \
               --max-time 45 \
               --header "x-scraper-cron-secret: $SCRAPER_CRON_SECRET" \
-              "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/status")
+              "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/status?runId=$RUN_ID")
             echo "$response" > scraper-status.json
             status=$(echo "$response" | jq -r '.status.state // "UNKNOWN"')
             echo "Scraper state: $status (poll $attempt/120)"
