@@ -321,7 +321,31 @@ const executeScraping = async (runId) => {
         return
       }
       const officialApplicationUrl = officialSource.url
-      await prisma.scraperCandidate.update({ where: { id: candidate.registryId }, data: { officialUrl: officialApplicationUrl } })
+      const officialNormalizedUrl = normalizeLink(officialApplicationUrl)
+      await prisma.scraperCandidate.update({
+        where: { id: candidate.registryId },
+        data: { officialUrl: officialApplicationUrl, officialNormalizedUrl },
+      })
+
+      // Un même programme peut être listé par plusieurs agrégateurs avec des
+      // URLs de découverte différentes. Une fois l'URL officielle connue, ne
+      // pas payer un second appel IA pour une annonce déjà traitée.
+      const knownOfficialAlias = await prisma.scraperCandidate.findFirst({
+        where: {
+          id: { not: candidate.registryId },
+          officialNormalizedUrl,
+          status: { in: ['PUBLISHED', 'PENDING'] },
+        },
+        select: { id: true },
+      })
+      if (knownOfficialAlias) {
+        results.duplicates++
+        await prisma.scraperCandidate.update({
+          where: { id: candidate.registryId },
+          data: { status: 'DUPLICATE', lastError: null, nextRetryAt: null },
+        })
+        return
+      }
 
       const officialPage = officialApplicationUrl === candidate.link
         ? page
