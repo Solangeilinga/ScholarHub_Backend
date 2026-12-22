@@ -6,7 +6,7 @@ const prisma = require('../../config/db');
 const { runScraping, getScrapingStats, getScrapingRunStatus } = require('./scraper.service');
 const { authenticate, requireAdmin } = require('../../middlewares/auth.middleware');
 const logger = require('../../utils/logger');
-const { archiveExpiredScholarships } = require('../../jobs/cron');
+const { archiveExpiredScholarships, sendDeadlineReminders, notifyNewScholarships, sendEveningReminder } = require('../../jobs/cron');
 
 const scraperRunLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -64,6 +64,26 @@ router.post('/cron/archive', asyncHandler(async (req, res) => {
   }
   const archivedCount = await archiveExpiredScholarships();
   return res.json({ status: 'SUCCEEDED', archivedCount });
+}));
+
+// Notifications quotidiennes déclenchées par GitHub Actions.
+// Les livraisons sont idempotentes en base : les retries ne renvoient pas les mêmes messages.
+router.post('/cron/notifications/deadlines', asyncHandler(async (req, res) => {
+  if (!validateCronSecret(req)) return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
+  await sendDeadlineReminders();
+  return res.json({ status: 'SUCCEEDED', job: 'deadlines' });
+}));
+
+router.post('/cron/notifications/new-scholarships', asyncHandler(async (req, res) => {
+  if (!validateCronSecret(req)) return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
+  await notifyNewScholarships();
+  return res.json({ status: 'SUCCEEDED', job: 'new-scholarships' });
+}));
+
+router.post('/cron/notifications/evening', asyncHandler(async (req, res) => {
+  if (!validateCronSecret(req)) return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
+  await sendEveningReminder();
+  return res.json({ status: 'SUCCEEDED', job: 'evening' });
 }));
 
 const validateRequest = (req, res, next) => {
