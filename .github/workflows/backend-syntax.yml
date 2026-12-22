@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths:
       - 'src/modules/scraper/**'
-      - '.github/workflows/backend-syntax.yml'
+      - 'src/jobs/cron.js'
+      - '.github/workflows/**'
   pull_request:
     branches: [main]
     paths:
