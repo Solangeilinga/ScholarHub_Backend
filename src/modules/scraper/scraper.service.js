@@ -284,7 +284,7 @@ function findOfficialApplicationUrl(candidateUrl, html$) {
 
     try {
       const target = new URL(anchor.attr('href'), candidateUrl)
-      const host = target.hostname.toLowerCase().replace(/^www\\./, '')
+      const host = target.hostname.toLowerCase().replace(/^www\./, '')
       if (target.protocol !== 'https:' || rejectedHosts.some((domain) => host === domain || host.endsWith('.' + domain))) return
       const trusted = isTrustedOfficialDomain(target.toString())
       const institutional = isPotentialInstitutionalDomain(target.toString())
