@@ -29,16 +29,12 @@ app.use(helmet());
 // CORS : autoriser les domaines web déclarés et les applications natives (sans Origin).
 // FRONTEND_URL correspond au panel admin ; CORS_ORIGINS permet d'ajouter d'autres domaines.
 const allowedOrigins = [
+  'https://scholarhubweb.netlify.app',
   process.env.FRONTEND_URL,
   ...(process.env.CORS_ORIGINS || '').split(','),
 ]
   .map((origin) => origin.trim().replace(/\/$/, ''))
-  .filter(Boolean);
-
-// Diagnostic temporaire : vérifier les origines réellement chargées par Render.
-logger.info(`CORS_ORIGINS brut: ${JSON.stringify(process.env.CORS_ORIGINS || '')}`);
-logger.info(`FRONTEND_URL: ${JSON.stringify(process.env.FRONTEND_URL || '')}`);
-logger.info(`Origines autorisées: ${JSON.stringify(allowedOrigins)}`);
+  .filter((origin, index, origins) => Boolean(origin) && origins.indexOf(origin) === index);
 
 // En production, refuser de démarrer avec une configuration d'authentification
 // ou des origines web manifestement dangereuses/incomplètes.
