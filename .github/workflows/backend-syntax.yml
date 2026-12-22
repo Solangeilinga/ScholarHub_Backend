@@ -30,4 +30,7 @@ jobs:
           node --check src/modules/scraper/scraper.routes.js
           node --check src/modules/scraper/services/google-discovery.js
           node --check src/modules/scraper/services/ai-extractor.js
+          node --check src/modules/scraper/services/domain-policy.js
+          node --check src/modules/scraper/services/url-normalizer.js
+          npm test
           node --check src/jobs/cron.js
