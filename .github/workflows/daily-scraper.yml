@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: scholarhub-daily-scraper
@@ -92,3 +93,12 @@ jobs:
           echo "::error::Scraper did not finish within 30 minutes."
           cat scraper-status.json
           exit 1
+
+      - name: Create failure alert
+        if: failure()
+        uses: ./.github/actions/automation-failure-alert
+        with:
+          token: ${{ github.token }}
+          workflow: "Daily Scholarship Scraper"
+          job: "scrape"
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
