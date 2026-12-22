@@ -26,10 +26,16 @@ const sendDeadlineReminders = async () => {
   const reminderDays = [1, 7, 30];
 
   for (const days of reminderDays) {
-    const targetDate = new Date();
-    targetDate.setDate(targetDate.getDate() + days);
+    // Les deadlines sont stockées comme DateTime PostgreSQL. Utiliser des
+    // bornes UTC à minuit évite de rater les dates enregistrées à 00:00:00.
+    const now = new Date();
+    const targetDate = new Date(Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + days
+    ));
     const nextDay = new Date(targetDate);
-    nextDay.setDate(nextDay.getDate() + 1);
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
 
     const scholarships = await prisma.scholarship.findMany({
       where: { isActive: true, deadline: { gte: targetDate, lt: nextDay } },
