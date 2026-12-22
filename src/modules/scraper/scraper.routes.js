@@ -67,7 +67,7 @@ router.get('/stats', authenticate, requireAdmin, asyncHandler(async (req, res) =
 router.get('/pending', authenticate, requireAdmin, asyncHandler(async (req, res) => {
   const scholarships = await prisma.scholarship.findMany({
     where: { status: 'PENDING' },
-    orderBy: [{ confidenceScore: 'asc' }, { scrapedAt: 'desc' }],
+    orderBy: [{ confidenceScore: 'desc' }, { scrapedAt: 'desc' }],
     take: 100,
   });
   res.json({ scholarships });
