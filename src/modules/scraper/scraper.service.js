@@ -12,6 +12,8 @@ const { fetchCleanText } = require('./services/page-fetcher')
 const { extractScholarship } = require('./services/ai-extractor')
 const { hasProvider: hasAiProvider } = require('../../utils/llm')
 const { ALL_AFRICAN_COUNTRY_CODES } = require('./services/constants')
+const { normalizeLink } = require('./services/url-normalizer')
+const { TRUSTED_SOURCE_DOMAINS, isTrustedOfficialDomain, isPotentialInstitutionalDomain, getSourceTrust } = require('./services/domain-policy')
 
 // OpportunityDesk (404 — page supprimée), ScholarshipDB et DAAD (teaser page,
 // 403 — bloquent maintenant les bots) sont retirés de la liste active.
@@ -35,25 +37,6 @@ const configuredMaxCandidates = Number.parseInt(process.env.SCRAPER_MAX_CANDIDAT
 const MAX_CANDIDATES_PER_RUN = Number.isFinite(configuredMaxCandidates)
   ? Math.min(500, Math.max(1, configuredMaxCandidates))
   : 150
-
-function normalizeLink(link) {
-  try {
-    const u = new URL(link)
-    u.hash = ''
-    // Retirer uniquement les paramètres de tracking connus : les paramètres
-    // fonctionnels et la casse du chemin peuvent distinguer deux candidatures.
-    for (const key of [...u.searchParams.keys()]) {
-      if (/^(utm_.+|fbclid|gclid|mc_cid|mc_eid|ref_src)$/i.test(key)) {
-        u.searchParams.delete(key)
-      }
-    }
-    u.searchParams.sort()
-    if (u.pathname.length > 1) u.pathname = u.pathname.replace(/\/$/, '')
-    return u.toString()
-  } catch {
-    return String(link || '').trim()
-  }
-}
 
 async function collectCandidateLinks() {
   const all = []
@@ -219,108 +202,7 @@ function expandCountries(countries) {
   return countries || []
 }
 
-// Les domaines explicitement vérifiés peuvent alimenter la publication automatique.
-// Les nouvelles sources plausiblement officielles restent visibles dans la file PENDING.
-const TRUSTED_SOURCE_DOMAINS = [
-  'campusfrance.org', 'diplomatie.gouv.fr', 'erasmus-plus.ec.europa.eu',
-  'daad.de', 'chevening.org', 'mastercardfdn.org', 'au.int', 'auf.org',
-  'u-paris.fr',
-  // Les agrégateurs ci-dessous servent uniquement à découvrir des annonces.
-  // Ils ne sont pas les organismes financeurs et ne suffisent donc pas à autoriser
-  // une publication automatique. Une annonce doit provenir d'un domaine officiel.
-]
-
-function isTrustedOfficialDomain(url) {
-  try {
-    const parsed = new URL(url)
-    if (parsed.protocol !== 'https:') return false
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
-    return TRUSTED_SOURCE_DOMAINS.some((domain) => host === domain || host.endsWith('.' + domain))
-  } catch {
-    return false
-  }
-}
-
-function isPotentialInstitutionalDomain(url) {
-  try {
-    const parsed = new URL(url)
-    if (parsed.protocol !== 'https:') return false
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
-    if (isTrustedOfficialDomain(url)) return true
-
-    // Seuls les domaines académiques ou gouvernementaux peuvent entrer
-    // dans la file de revue. Un mot "university" dans un domaine commercial
-    // ne constitue pas une preuve institutionnelle.
-    return /(^|\.)(edu|ac)(\.[a-z]{2,})?$/i.test(host)
-      || /(^|\.)(gov|gouv)(\.[a-z]{2,})$/i.test(host)
-  } catch {
-    return false
-  }
-}
-
-// On examine les liens externes pertinents, même si le bouton ne contient pas
-// exactement "Apply". Les domaines nouveaux mais plausiblement institutionnels
-// seront mis en attente de vérification humaine.
-function findOfficialApplicationUrl(candidateUrl, html$) {
-  if (isTrustedOfficialDomain(candidateUrl) || isPotentialInstitutionalDomain(candidateUrl)) {
-    return { url: candidateUrl, trusted: isTrustedOfficialDomain(candidateUrl), reviewable: true }
-  }
-  if (!html$) return null
-
-  const applicationTerms = /apply|application|apply now|how to apply|admissions|candidater|candidature|postuler|inscription|bewerbung|official website|programme|program|scholarship|bourse/i
-  const rejectedHosts = [
-    'afterschoolafrica.com', 'scholars4dev.com', 'afri-carrieres.com',
-    'greatyop.com', 'opportunitiesforafricans.com',
-    'facebook.com', 'linkedin.com', 'instagram.com', 'youtube.com',
-    'x.com', 'twitter.com', 'tiktok.com', 'pinterest.com',
-  ]
-
-  const links = []
-  html$('a[href]').each((_, element) => {
-    const anchor = html$(element)
-    const label = [anchor.text(), anchor.attr('title'), anchor.attr('aria-label'), anchor.attr('href')]
-      .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
-    if (!applicationTerms.test(label)) return
-
-    try {
-      const target = new URL(anchor.attr('href'), candidateUrl)
-      const host = target.hostname.toLowerCase().replace(/^www\./, '')
-      if (target.protocol !== 'https:' || rejectedHosts.some((domain) => host === domain || host.endsWith('.' + domain))) return
-      const trusted = isTrustedOfficialDomain(target.toString())
-      const institutional = isPotentialInstitutionalDomain(target.toString())
-
-      // Refuser les liens externes arbitraires : ils ne doivent jamais entrer
-      // dans la file PENDING comme s'ils étaient institutionnels.
-      if (!trusted && !institutional) return
-
-      links.push({
-        url: target.toString(),
-        trusted,
-        reviewable: trusted || institutional,
-        score: (trusted ? 100 : 0) + (institutional ? 10 : 0)
-          + (/apply|application|candidature|postuler|admissions/i.test(label) ? 20 : 0),
-      })
-    } catch {
-      // Lien invalide : on l'ignore.
-    }
-  })
-
-  links.sort((a, b) => b.score - a.score)
-  return links[0] ? { url: links[0].url, trusted: links[0].trusted, reviewable: links[0].reviewable } : null
-}
-
-function getSourceTrust(url) {
-  try {
-    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, '')
-    if (TRUSTED_SOURCE_DOMAINS.some((domain) => host === domain || host.endsWith('.' + domain))) {
-      return 'TRUSTED'
-    }
-    return 'UNVERIFIED'
-  } catch {
-    return 'INVALID'
-  }
-}
-
+// La politique de confiance est centralisée et couverte par des tests unitaires.
 function hasReliableExtraction(extracted) {
   const validCountries = new Set(ALL_AFRICAN_COUNTRY_CODES)
   const countriesAreValid = Array.isArray(extracted.countries)
