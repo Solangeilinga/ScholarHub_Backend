@@ -7,6 +7,25 @@ const { runScraping, getScrapingStats } = require('./scraper.service');
 const { authenticate, requireAdmin } = require('../../middlewares/auth.middleware');
 const logger = require('../../utils/logger');
 
+// Déclenchement quotidien depuis GitHub Actions (Render Free peut s'endormir).
+// Le secret doit être identique dans Render et dans les secrets GitHub Actions.
+router.post('/cron', asyncHandler(async (req, res) => {
+  const crypto = require('crypto');
+  const expected = process.env.SCRAPER_CRON_SECRET || '';
+  const received = req.get('x-scraper-cron-secret') || '';
+
+  if (expected.length < 32 || received.length !== expected.length ||
+      !crypto.timingSafeEqual(Buffer.from(received), Buffer.from(expected))) {
+    return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
+  }
+
+  const result = await runScraping();
+  if (result.skipped) {
+    return res.status(409).json({ message: 'Un scraping est déjà en cours', reason: result.reason });
+  }
+  return res.status(200).json({ message: 'Scraping terminé', result });
+}));
+
 const scraperRunLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 1,
