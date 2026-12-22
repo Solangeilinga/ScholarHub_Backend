@@ -38,7 +38,7 @@ router.post('/cron', asyncHandler(async (req, res) => {
     return res.status(401).json({ error: 'Déclenchement automatique non autorisé' });
   }
 
-  const current = getScrapingRunStatus();
+  const current = await getScrapingRunStatus();
   if (current.state === 'RUNNING') {
     return res.status(409).json({ message: 'Un scraping est déjà en cours', status: current });
   }
@@ -50,12 +50,12 @@ router.post('/cron', asyncHandler(async (req, res) => {
   return res.status(202).json({ message: 'Scraping accepté', status: 'RUNNING' });
 }));
 
-router.get('/cron/status', (req, res) => {
+router.get('/cron/status', asyncHandler(async (req, res) => {
   if (!validateCronSecret(req)) {
     return res.status(401).json({ error: 'Consultation automatique non autorisée' });
   }
-  return res.json({ status: getScrapingRunStatus() });
-});
+  return res.json({ status: await getScrapingRunStatus() });
+}));
 
 // Archivage quotidien déclenché séparément par GitHub Actions.
 router.post('/cron/archive', asyncHandler(async (req, res) => {
@@ -92,12 +92,19 @@ router.get('/stats', authenticate, requireAdmin, asyncHandler(async (req, res) =
 }));
 
 router.get('/pending', authenticate, requireAdmin, asyncHandler(async (req, res) => {
-  const scholarships = await prisma.scholarship.findMany({
-    where: { status: 'PENDING' },
-    orderBy: [{ confidenceScore: 'desc' }, { scrapedAt: 'desc' }],
-    take: 100,
-  });
-  res.json({ scholarships });
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
+  const where = { status: 'PENDING' };
+  const [scholarships, total] = await Promise.all([
+    prisma.scholarship.findMany({
+      where,
+      orderBy: [{ confidenceScore: 'desc' }, { scrapedAt: 'desc' }],
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    prisma.scholarship.count({ where }),
+  ]);
+  res.json({ scholarships, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
 }));
 
 router.patch('/:id/approve', authenticate, requireAdmin, scholarshipIdValidation, validateRequest, asyncHandler(async (req, res) => {
