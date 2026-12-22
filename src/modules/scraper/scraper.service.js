@@ -217,7 +217,7 @@ function hasReliableExtraction(extracted) {
   return countriesAreValid && descriptionIsUseful && titleIsSpecific
 }
 
-const executeScraping = async () => {
+const executeScraping = async (runId) => {
   logger.info('🔍 Démarrage du scraping automatique (pipeline IA)...')
   if (!hasAiProvider) {
     throw new Error('Configuration IA manquante : définir GROQ_API_KEY ou GEMINI_API_KEY avant le scraping.')
@@ -244,13 +244,53 @@ const executeScraping = async () => {
   const candidates = await collectCandidateLinks()
   results.candidatesFound = candidates.length
 
+  // Registre persistant : une URL découverte est mémorisée même si le run
+  // s'interrompt ensuite. Les doublons d'agrégateurs seront rapprochés par URL
+  // officielle dans un lot ultérieur, mais la même URL de découverte ne repasse
+  // déjà plus chaque jour dans le modèle IA.
+  const registeredCandidates = await Promise.all(candidates.map(async (candidate) => {
+    const normalizedUrl = candidate.normalizedLink || normalizeLink(candidate.link)
+    const row = await prisma.scraperCandidate.upsert({
+      where: { normalizedUrl },
+      create: {
+        normalizedUrl,
+        discoveredUrl: candidate.link,
+        source: candidate.source || 'unknown',
+        title: candidate.title || null,
+        lastSeenRunId: runId,
+      },
+      update: {
+        lastSeenAt: new Date(),
+        source: candidate.source || 'unknown',
+        title: candidate.title || undefined,
+        lastSeenRunId: runId,
+      },
+    })
+    return { ...candidate, registryId: row.id, registryStatus: row.status, nextRetryAt: row.nextRetryAt }
+  }))
+
   const existingScholarships = await prisma.scholarship.findMany({
     select: { id: true, link: true, title: true, provider: true },
   })
-  const newCandidates = await filterAlreadyKnown(candidates, existingScholarships)
-  results.alreadyKnown = candidates.length - newCandidates.length
+  const knownLinks = new Set(existingScholarships.map((item) => normalizeLink(item.link)))
+  const terminalStatuses = new Set(['PUBLISHED', 'PENDING', 'REJECTED', 'DUPLICATE', 'NOT_SCHOLARSHIP', 'ALREADY_KNOWN'])
+  const now = new Date()
+  const eligibleCandidates = []
+  for (const candidate of registeredCandidates) {
+    if (knownLinks.has(candidate.normalizedLink)) {
+      results.alreadyKnown++
+      await prisma.scraperCandidate.update({
+        where: { id: candidate.registryId },
+        data: { status: 'ALREADY_KNOWN', lastError: null, nextRetryAt: null },
+      })
+      continue
+    }
+    if (terminalStatuses.has(candidate.registryStatus)) continue
+    if (candidate.nextRetryAt && candidate.nextRetryAt > now) continue
+    eligibleCandidates.push(candidate)
+  }
 
-  const toProcess = newCandidates.slice(0, MAX_CANDIDATES_PER_RUN)
+  const toProcess = eligibleCandidates.slice(0, MAX_CANDIDATES_PER_RUN)
   logger.info(`[scraper.service] ${toProcess.length} nouvelles pages à analyser (sur ${newCandidates.length} candidates, plafond ${MAX_CANDIDATES_PER_RUN})`)
 
   // Annonces déjà en base et réservations de ce run, pour éviter les doublons
@@ -259,10 +299,15 @@ const executeScraping = async () => {
 
   await runWithConcurrency(toProcess, async (candidate) => {
     let reservedScholarship = null
+    await prisma.scraperCandidate.update({
+      where: { id: candidate.registryId },
+      data: { status: 'PROCESSING', attempts: { increment: 1 }, lastAttemptAt: new Date(), lastError: null },
+    })
     try {
       const page = await fetchCleanText(candidate.link)
       if (!page) {
         results.errors++
+        await prisma.scraperCandidate.update({ where: { id: candidate.registryId }, data: { status: 'ERROR', lastError: 'Page de découverte inaccessible', nextRetryAt: new Date(Date.now() + 6 * 60 * 60 * 1000) } })
         return
       }
 
@@ -271,10 +316,12 @@ const executeScraping = async () => {
       const officialSource = findOfficialApplicationUrl(candidate.link, page.html$)
       if (!officialSource) {
         results.ignoredUnreliable++
+        await prisma.scraperCandidate.update({ where: { id: candidate.registryId }, data: { status: 'UNVERIFIED', lastError: 'Aucun lien officiel institutionnel reconnu', nextRetryAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000) } })
         logger.info(`[scraper.service] Aucun lien institutionnel exploitable reconnu : ${candidate.link}`)
         return
       }
       const officialApplicationUrl = officialSource.url
+      await prisma.scraperCandidate.update({ where: { id: candidate.registryId }, data: { officialUrl: officialApplicationUrl } })
 
       const officialPage = officialApplicationUrl === candidate.link
         ? page
@@ -282,6 +329,7 @@ const executeScraping = async () => {
 
       if (!officialPage || !officialPage.text || officialPage.text.length < 200) {
         results.errors++
+        await prisma.scraperCandidate.update({ where: { id: candidate.registryId }, data: { status: 'ERROR', lastError: 'Page officielle inaccessible ou insuffisante', nextRetryAt: new Date(Date.now() + 6 * 60 * 60 * 1000) } })
         logger.warn(`[scraper.service] Page officielle inaccessible ou insuffisante : ${officialApplicationUrl}`)
         return
       }
@@ -296,6 +344,7 @@ const executeScraping = async () => {
 
       if (!extracted) {
         results.notAScholarship++
+        await prisma.scraperCandidate.update({ where: { id: candidate.registryId }, data: { status: 'NOT_SCHOLARSHIP', lastError: null, nextRetryAt: null } })
         return
       }
 
@@ -304,6 +353,7 @@ const executeScraping = async () => {
       const duplicate = findLikelyDuplicate(extracted, knownScholarships)
       if (duplicate) {
         results.duplicates++
+        await prisma.scraperCandidate.update({ where: { id: candidate.registryId }, data: { status: 'DUPLICATE', lastError: null, nextRetryAt: null } })
         logger.info(`[scraper.service] Doublon probable ignoré : "${extracted.title}" (annonce existante ${duplicate.id || 'dans ce run'})`)
         return
       }
@@ -349,6 +399,7 @@ const executeScraping = async () => {
         if (!deadline) reasons.push('date limite absente ou non vérifiable')
         else if (extracted.deadlineWasPast) reasons.push('date limite déjà passée')
         logger.info(`[scraper.service] Annonce écartée (${reasons.join(', ')}): ${candidate.link}`)
+        await prisma.scraperCandidate.update({ where: { id: candidate.registryId }, data: { status: 'IGNORED', lastError: reasons.join('; ').slice(0, 1000), nextRetryAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) } })
         const reservationIndex = knownScholarships.indexOf(reservedScholarship)
         if (reservationIndex !== -1) knownScholarships.splice(reservationIndex, 1)
         return
@@ -389,14 +440,20 @@ const executeScraping = async () => {
       })
 
       results.inserted++
-      if (canAutoPublish) results.autoPublished++
-      else results.queuedForReview++
+      if (canAutoPublish) {
+        results.autoPublished++
+        await prisma.scraperCandidate.update({ where: { id: candidate.registryId }, data: { status: 'PUBLISHED', lastError: null, nextRetryAt: null } })
+      } else {
+        results.queuedForReview++
+        await prisma.scraperCandidate.update({ where: { id: candidate.registryId }, data: { status: 'PENDING', lastError: null, nextRetryAt: null } })
+      }
     } catch (e) {
       if (reservedScholarship) {
         const reservationIndex = knownScholarships.indexOf(reservedScholarship)
         if (reservationIndex !== -1) knownScholarships.splice(reservationIndex, 1)
       }
       results.errors++
+      await prisma.scraperCandidate.update({ where: { id: candidate.registryId }, data: { status: 'ERROR', lastError: String(e.message || e).slice(0, 1000), nextRetryAt: new Date(Date.now() + 6 * 60 * 60 * 1000) } }).catch((registryError) => logger.error(`[scraper.service] Impossible de mettre à jour le registre candidat: ${registryError.message}`))
       logger.warn(`[scraper.service] Erreur traitement "${candidate.link}": ${e.message}`)
     }
   }, CONCURRENCY)
@@ -411,59 +468,68 @@ const executeScraping = async () => {
 }
 
 /*
- * Verrou local au processus : empêche un lancement manuel et le cron
- * de traiter les mêmes candidats simultanément sur cette instance Node.js.
- * Pour plusieurs instances serveur, un verrou partagé en base/Redis sera nécessaire.
+ * Verrou partagé en PostgreSQL : le champ lockKey unique empêche deux
+ * instances ou deux déclenchements GitHub Actions de lancer le même scraper.
+ * Un verrou vieux de 90 minutes est considéré abandonné après crash/redémarrage.
  */
-let scrapingInProgress = false
-const scrapingRunStatus = {
-  state: 'IDLE',
-  startedAt: null,
-  finishedAt: null,
-  durationMs: null,
-  lastResult: null,
-  lastError: null,
-}
-
 const runScraping = async () => {
-  if (scrapingInProgress) {
-    logger.warn('[scraper.service] Exécution ignorée : un scraping est déjà en cours sur cette instance')
-    return { skipped: true, reason: 'SCRAPING_ALREADY_RUNNING' }
+  const staleBefore = new Date(Date.now() - 90 * 60 * 1000)
+  await prisma.automationRun.updateMany({
+    where: { lockKey: 'scraper', status: 'RUNNING', startedAt: { lt: staleBefore } },
+    data: {
+      status: 'FAILED',
+      error: 'Exécution interrompue : verrou expiré après redémarrage ou délai dépassé.',
+      finishedAt: new Date(),
+      lockKey: null,
+    },
+  })
+
+  let run
+  try {
+    run = await prisma.automationRun.create({
+      data: { type: 'SCRAPER', status: 'RUNNING', lockKey: 'scraper' },
+    })
+  } catch (error) {
+    if (error.code === 'P2002') {
+      logger.warn('[scraper.service] Exécution ignorée : un run est déjà actif dans PostgreSQL')
+      return { skipped: true, reason: 'SCRAPING_ALREADY_RUNNING' }
+    }
+    throw error
   }
 
-  scrapingInProgress = true
-  scrapingRunStatus.state = 'RUNNING'
-  scrapingRunStatus.startedAt = new Date().toISOString()
-  scrapingRunStatus.finishedAt = null
-  scrapingRunStatus.durationMs = null
-  scrapingRunStatus.lastError = null
   const startedAtMs = Date.now()
-
   try {
-    const result = await executeScraping()
-    scrapingRunStatus.state = 'SUCCEEDED'
-    scrapingRunStatus.lastResult = result
+    const result = await executeScraping(run.id)
+    await prisma.automationRun.update({
+      where: { id: run.id },
+      data: { status: 'SUCCEEDED', result, finishedAt: new Date(), durationMs: Date.now() - startedAtMs, lockKey: null },
+    })
     return result
   } catch (error) {
-    scrapingRunStatus.state = 'FAILED'
-    scrapingRunStatus.lastError = error.message || 'Erreur inconnue'
+    await prisma.automationRun.update({
+      where: { id: run.id },
+      data: { status: 'FAILED', error: String(error.message || error).slice(0, 4000), finishedAt: new Date(), durationMs: Date.now() - startedAtMs, lockKey: null },
+    }).catch((persistError) => logger.error(`[scraper.service] Échec de sauvegarde du statut du run: ${persistError.message}`))
     throw error
-  } finally {
-    scrapingRunStatus.finishedAt = new Date().toISOString()
-    scrapingRunStatus.durationMs = Date.now() - startedAtMs
-    scrapingInProgress = false
-    logger.info('[scraper.service] Verrou de scraping libéré')
   }
 }
 
-const getScrapingRunStatus = () => ({
-  state: scrapingRunStatus.state,
-  startedAt: scrapingRunStatus.startedAt,
-  finishedAt: scrapingRunStatus.finishedAt,
-  durationMs: scrapingRunStatus.durationMs,
-  lastResult: scrapingRunStatus.lastResult,
-  lastError: scrapingRunStatus.lastError,
-})
+const getScrapingRunStatus = async () => {
+  const run = await prisma.automationRun.findFirst({
+    where: { type: 'SCRAPER' },
+    orderBy: { startedAt: 'desc' },
+  })
+  if (!run) return { state: 'IDLE', startedAt: null, finishedAt: null, durationMs: null, lastResult: null, lastError: null }
+  return {
+    id: run.id,
+    state: run.status,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    durationMs: run.durationMs,
+    lastResult: run.result,
+    lastError: run.error,
+  }
+}
 
 const getScrapingStats = async () => {
   const scrapedWhere = { scrapedAt: { not: null } }
@@ -491,14 +557,7 @@ const getScrapingStats = async () => {
     approvedManual: Math.max(0, approved - scrapedApproved),
     avgConfidence: avgConfidence._avg.confidenceScore,
     automation: {
-      run: {
-        state: scrapingRunStatus.state,
-        startedAt: scrapingRunStatus.startedAt,
-        finishedAt: scrapingRunStatus.finishedAt,
-        durationMs: scrapingRunStatus.durationMs,
-        lastResult: scrapingRunStatus.lastResult,
-        lastError: scrapingRunStatus.lastError,
-      },
+      run: await getScrapingRunStatus(),
       aiExtractionReady: hasAiProvider,
       webDiscoveryReady: Boolean(process.env.BRAVE_SEARCH_API_KEY || (process.env.GOOGLE_CSE_API_KEY && process.env.GOOGLE_CSE_CX)),
       discoveryProvider: process.env.BRAVE_SEARCH_API_KEY ? 'BRAVE' :
