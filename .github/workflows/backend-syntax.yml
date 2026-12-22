@@ -24,6 +24,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Install dependencies
+        run: npm ci
+      - name: Validate Prisma schema
+        env:
+          DATABASE_URL: postgresql://user:password@localhost:5432/scholarhub
+          DIRECT_URL: postgresql://user:password@localhost:5432/scholarhub
+        run: npx prisma validate
       - name: Check scraper JavaScript syntax
         run: |
           node --check src/modules/scraper/scraper.service.js
