@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: scholarhub-archive-expired
@@ -36,3 +37,12 @@ jobs:
             "https://scholarhub-backend-n8de.onrender.com/api/admin/scraper/cron/archive")
           echo "$response"
           echo "$response" | jq -e '.status == "SUCCEEDED" and (.archivedCount | type == "number")' >/dev/null
+
+      - name: Create failure alert
+        if: failure()
+        uses: ./.github/actions/automation-failure-alert
+        with:
+          token: ${{ github.token }}
+          workflow: "Archive Expired Scholarships"
+          job: "archive"
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
