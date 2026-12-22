@@ -20,10 +20,10 @@ const createDeliveryRunner = (prismaClient) => async ({ idempotencyKey, userId, 
         idempotencyKey,
         OR: [
           { status: { in: ['PENDING', 'FAILED'] } },
-          { status: 'SENDING', createdAt: { lt: staleBefore } },
+          { status: 'SENDING', updatedAt: { lt: staleBefore } },
         ],
       },
-      data: { status: 'SENDING', createdAt: new Date(), lastError: null },
+      data: { status: 'SENDING', lastError: null },
     })
     if (claimed.count === 0) return { sent: false, skipped: true }
   }
