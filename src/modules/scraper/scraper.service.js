@@ -544,6 +544,15 @@ const runScraping = async () => {
   }
 }
 
+const getScrapingRunStatus = () => ({
+  state: scrapingRunStatus.state,
+  startedAt: scrapingRunStatus.startedAt,
+  finishedAt: scrapingRunStatus.finishedAt,
+  durationMs: scrapingRunStatus.durationMs,
+  lastResult: scrapingRunStatus.lastResult,
+  lastError: scrapingRunStatus.lastError,
+})
+
 const getScrapingStats = async () => {
   const scrapedWhere = { scrapedAt: { not: null } }
   const [pending, approved, rejected, total, scrapedApproved, scrapedRejected, scrapedPending, avgConfidence] = await Promise.all([
@@ -590,4 +599,4 @@ const getScrapingStats = async () => {
   }
 }
 
-module.exports = { runScraping, getScrapingStats }
+module.exports = { runScraping, getScrapingStats, getScrapingRunStatus }
