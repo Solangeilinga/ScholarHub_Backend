@@ -1,19 +1,25 @@
-name: Backend scraper syntax check
+name: Backend syntax and Prisma validation
 
 on:
   push:
     branches: [main]
     paths:
       - 'src/modules/scraper/**'
+      - 'src/modules/auth/**'
+      - 'prisma/schema.prisma'
+      - 'prisma/migrations/**'
       - '.github/workflows/backend-syntax.yml'
   pull_request:
     branches: [main]
     paths:
       - 'src/modules/scraper/**'
+      - 'src/modules/auth/**'
+      - 'prisma/schema.prisma'
+      - 'prisma/migrations/**'
       - '.github/workflows/backend-syntax.yml'
 
 jobs:
-  syntax:
+  validation:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -22,9 +28,20 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Check scraper JavaScript syntax
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check JavaScript syntax
         run: |
           node --check src/modules/scraper/scraper.service.js
           node --check src/modules/scraper/scraper.routes.js
           node --check src/modules/scraper/services/google-discovery.js
           node --check src/modules/scraper/services/ai-extractor.js
+          node --check src/modules/auth/auth.service.js
+          node --check src/modules/auth/auth.controller.js
+          node --check src/modules/auth/auth.routes.js
+      - name: Validate Prisma schema
+        env:
+          DATABASE_URL: postgresql://user:password@localhost:5432/scholarhub
+          DIRECT_URL: postgresql://user:password@localhost:5432/scholarhub
+        run: npx prisma validate

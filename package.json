@@ -4,6 +4,7 @@
   "description": "ScholarHub - API Backend pour la centralisation des bourses africaines",
   "main": "src/app.js",
   "scripts": {
+    "prestart": "prisma migrate deploy",
     "start": "node src/app.js",
     "dev": "nodemon src/app.js",
     "prisma:generate": "prisma generate",
