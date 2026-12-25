@@ -132,21 +132,23 @@ const replyTicket = async (req, res) => {
 
     if (typeof reply !== 'string' || reply.trim().length < 1 || reply.trim().length > 5000) return res.status(400).json({ error: 'La réponse doit contenir entre 1 et 5 000 caractères' });
 
-    const ticket = await prisma.supportTicket.update({
-      where: { id },
-      data: { reply: reply.trim(), status: 'ANSWERED' },
-      select: { id: true, userId: true, subject: true, message: true, reply: true, status: true, createdAt: true, updatedAt: true },
-    });
-
-    // La réponse est consultable dans l'application, sans dépendance à un email.
-    await prisma.notification.create({
-      data: {
-        userId: ticket.userId,
-        title: 'Réponse à votre demande',
-        body: `Notre équipe a répondu à : "${ticket.subject}"`,
-        type: 'SUPPORT_REPLY',
-        data: { ticketId: ticket.id },
-      },
+    const ticket = await prisma.$transaction(async (tx) => {
+      const updatedTicket = await tx.supportTicket.update({
+        where: { id },
+        data: { reply: reply.trim(), status: 'ANSWERED' },
+        select: { id: true, userId: true, subject: true, message: true, reply: true, status: true, createdAt: true, updatedAt: true },
+      });
+      // La réponse et sa notification interne sont enregistrées ensemble.
+      await tx.notification.create({
+        data: {
+          userId: updatedTicket.userId,
+          title: 'Réponse à votre demande',
+          body: `Notre équipe a répondu à : "${updatedTicket.subject}"`,
+          type: 'SUPPORT_REPLY',
+          data: { ticketId: updatedTicket.id },
+        },
+      });
+      return updatedTicket;
     });
 
     res.json({ ticket });
