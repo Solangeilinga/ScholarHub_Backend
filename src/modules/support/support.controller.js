@@ -1,10 +1,5 @@
 const prisma = require('../../config/db');
-const { sendEmail } = require('../../utils/mailer');
 const logger = require('../../utils/logger');
-
-const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-}[char]));
 
 // Étudiant crée un ticket
 const createTicket = async (req, res) => {
@@ -140,36 +135,10 @@ const replyTicket = async (req, res) => {
     const ticket = await prisma.supportTicket.update({
       where: { id },
       data: { reply: reply.trim(), status: 'ANSWERED' },
-      include: { user: { select: { name: true, email: true } } },
+      select: { id: true, userId: true, subject: true, message: true, reply: true, status: true, createdAt: true, updatedAt: true },
     });
 
-    // Envoyer email à l'étudiant
-    await sendEmail({
-      to: ticket.user.email,
-      subject: `✅ ScholarHub - Réponse à votre demande : ${escapeHtml(ticket.subject)}`,
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <div style="background: #1A1F8F; padding: 30px; text-align: center; border-radius: 12px 12px 0 0;">
-            <h1 style="color: white; margin: 0; font-size: 24px;">ScholarHub</h1>
-          </div>
-          <div style="padding: 30px; background: white; border: 1px solid #eee;">
-            <h2 style="color: #0D0E2E;">Bonjour ${escapeHtml(ticket.user.name)} 👋</h2>
-            <p style="color: #6B7280;">Notre équipe a répondu à votre demande :</p>
-            <div style="background: #F5F6FF; padding: 16px; border-radius: 8px; margin: 16px 0; border-left: 4px solid #1A1F8F;">
-              <p style="font-weight: bold; color: #0D0E2E; margin: 0 0 8px;">Votre question :</p>
-              <p style="color: #6B7280; margin: 0;">${escapeHtml(ticket.message)}</p>
-            </div>
-            <div style="background: #F0FFF4; padding: 16px; border-radius: 8px; margin: 16px 0; border-left: 4px solid #10B981;">
-              <p style="font-weight: bold; color: #0D0E2E; margin: 0 0 8px;">Réponse de l'équipe :</p>
-              <p style="color: #374151; margin: 0;">${escapeHtml(reply.trim())}</p>
-            </div>
-            <p style="color: #6B7280; font-size: 14px;">Si vous avez d'autres questions, n'hésitez pas à nous contacter depuis l'application.</p>
-          </div>
-        </div>
-      `,
-    });
-
-    // Notification in-app
+    // La réponse est consultable dans l'application, sans dépendance à un email.
     await prisma.notification.create({
       data: {
         userId: ticket.userId,
