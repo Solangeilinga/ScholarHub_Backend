@@ -184,7 +184,7 @@ router.post('/users/:id/reset-password', passwordResetLimiter, async (req, res, 
     });
     if (!target) throw new AppError('Utilisateur introuvable', 404);
 
-    const temporaryPassword = require('crypto').randomBytes(18).toString('base64url');
+    const temporaryPassword = `S${require('crypto').randomBytes(18).toString('hex')}a`;
     const passwordHash = await bcrypt.hash(temporaryPassword, 12);
     await prisma.user.update({
       where: { id: target.id },
@@ -192,7 +192,7 @@ router.post('/users/:id/reset-password', passwordResetLimiter, async (req, res, 
     });
 
     res.json({
-      message: `Mot de passe temporaire généré pour ${target.email}. Communiquez-le directement à l'utilisateur par un canal sûr.`,
+      message: `Mot de passe temporaire : ${temporaryPassword}. Communiquez-le directement à l'utilisateur par un canal sûr.`,
       temporaryPassword,
     });
   } catch (error) { next(error); }
