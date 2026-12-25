@@ -20,6 +20,12 @@ on:
     paths:
       - 'src/modules/scraper/**'
       - 'src/modules/auth/**'
+      - 'src/modules/admin/**'
+      - 'src/modules/support/**'
+      - 'src/modules/scholarships/**'
+      - 'src/jobs/**'
+      - 'src/utils/**'
+      - 'src/middlewares/**'
       - 'prisma/schema.prisma'
       - 'prisma/migrations/**'
       - '.github/workflows/backend-syntax.yml'
