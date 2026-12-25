@@ -6,6 +6,12 @@ on:
     paths:
       - 'src/modules/scraper/**'
       - 'src/modules/auth/**'
+      - 'src/modules/admin/**'
+      - 'src/modules/support/**'
+      - 'src/modules/scholarships/**'
+      - 'src/jobs/**'
+      - 'src/utils/**'
+      - 'src/middlewares/**'
       - 'prisma/schema.prisma'
       - 'prisma/migrations/**'
       - '.github/workflows/backend-syntax.yml'
@@ -40,6 +46,12 @@ jobs:
           node --check src/modules/auth/auth.service.js
           node --check src/modules/auth/auth.controller.js
           node --check src/modules/auth/auth.routes.js
+          node --check src/modules/admin/admin.routes.js
+          node --check src/modules/support/support.controller.js
+          node --check src/modules/scholarships/scholarship.routes.js
+          node --check src/jobs/cron.js
+          node --check src/utils/firebase.js
+          node --check src/utils/notifications.js
       - name: Validate Prisma schema
         env:
           DATABASE_URL: postgresql://user:password@localhost:5432/scholarhub
