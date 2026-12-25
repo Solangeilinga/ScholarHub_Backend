@@ -1,85 +1,96 @@
 const admin = require('firebase-admin');
 const prisma = require('../config/db');
+const logger = require('./logger');
 
-if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert({
-      projectId: process.env.FIREBASE_PROJECT_ID,
-      clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-      privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
-    }),
-  });
-}
+let messaging = null;
 
-const sendPushNotification = async (fcmToken, title, body, data = {}) => {
-  try {
-    await admin.messaging().send({
-      token: fcmToken,
-      notification: { title, body },
-      data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
-      android: {
-        priority: 'high',
-        notification: { sound: 'default', channelId: 'scholarhub' },
-      },
-    });
-  } catch (error) {
-    // Token expiré ou invalide → supprimer de la DB
-    if (
-      error.code === 'messaging/registration-token-not-registered' ||
-      error.code === 'messaging/invalid-registration-token'
-    ) {
-      await prisma.user.updateMany({
-        where: { fcmToken },
-        data: { fcmToken: null },
+// Firebase Cloud Messaging est facultatif : l'application doit rester utilisable
+// et enregistrer ses notifications même si les identifiants Firebase sont absents.
+try {
+  const { FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY } = process.env;
+  if (FIREBASE_PROJECT_ID && FIREBASE_CLIENT_EMAIL && FIREBASE_PRIVATE_KEY) {
+    if (!admin.apps.length) {
+      admin.initializeApp({
+        credential: admin.credential.cert({
+          projectId: FIREBASE_PROJECT_ID,
+          clientEmail: FIREBASE_CLIENT_EMAIL,
+          privateKey: FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
+        }),
       });
     }
-    console.error('Push error:', error.message);
+    messaging = admin.messaging();
+  } else {
+    logger.info('Firebase non configuré : notifications push désactivées, notifications internes actives.');
+  }
+} catch (error) {
+  messaging = null;
+  logger.error('Initialisation Firebase impossible ; les notifications internes restent actives.', { message: error.message });
+}
+
+const toFcmData = (data) => Object.fromEntries(
+  Object.entries(data || {}).map(([key, value]) => [key, String(value)])
+);
+
+const clearInvalidTokens = async (tokens) => {
+  if (!tokens.length) return;
+  await prisma.user.updateMany({
+    where: { fcmToken: { in: tokens } },
+    data: { fcmToken: null },
+  });
+};
+
+const sendPushNotification = async (fcmToken, title, body, data = {}) => {
+  if (!messaging || !fcmToken) return false;
+  try {
+    await messaging.send({
+      token: fcmToken,
+      notification: { title, body },
+      data: toFcmData(data),
+      android: { priority: 'high', notification: { sound: 'default', channelId: 'scholarhub' } },
+    });
+    return true;
+  } catch (error) {
+    if (['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(error.code)) {
+      await clearInvalidTokens([fcmToken]).catch((dbError) =>
+        logger.error('Impossible de nettoyer un token FCM invalide.', { message: dbError.message })
+      );
+    }
+    logger.warn('Envoi push ignoré ou échoué ; notification interne conservée.', { message: error.message });
+    return false;
   }
 };
 
 const sendPushToMany = async (fcmTokens, title, body, data = {}) => {
-  const validTokens = fcmTokens.filter(Boolean);
-  if (validTokens.length === 0) return;
+  if (!messaging) return { successCount: 0, failureCount: 0 };
+  const validTokens = [...new Set((fcmTokens || []).filter(Boolean))];
+  if (!validTokens.length) return { successCount: 0, failureCount: 0 };
 
-  const chunks = [];
-  for (let i = 0; i < validTokens.length; i += 500) {
-    chunks.push(validTokens.slice(i, i + 500));
-  }
-
-  for (const chunk of chunks) {
+  let successCount = 0;
+  let failureCount = 0;
+  for (let index = 0; index < validTokens.length; index += 500) {
+    const chunk = validTokens.slice(index, index + 500);
     try {
-      const response = await admin.messaging().sendEachForMulticast({
+      const response = await messaging.sendEachForMulticast({
         tokens: chunk,
         notification: { title, body },
-        data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
-        android: {
-          priority: 'high',
-          notification: { sound: 'default', channelId: 'scholarhub' },
-        },
+        data: toFcmData(data),
+        android: { priority: 'high', notification: { sound: 'default', channelId: 'scholarhub' } },
       });
-
-      // Nettoyer les tokens expirés
-      const expiredTokens = [];
-      response.responses.forEach((r, i) => {
-        if (
-          !r.success &&
-          (r.error?.code === 'messaging/registration-token-not-registered' ||
-            r.error?.code === 'messaging/invalid-registration-token')
-        ) {
-          expiredTokens.push(chunk[i]);
+      successCount += response.successCount;
+      failureCount += response.failureCount;
+      const invalidTokens = [];
+      response.responses.forEach((result, tokenIndex) => {
+        if (!result.success && ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(result.error?.code)) {
+          invalidTokens.push(chunk[tokenIndex]);
         }
       });
-
-      if (expiredTokens.length > 0) {
-        await prisma.user.updateMany({
-          where: { fcmToken: { in: expiredTokens } },
-          data: { fcmToken: null },
-        });
-      }
+      await clearInvalidTokens(invalidTokens);
     } catch (error) {
-      console.error('Multicast error:', error.message);
+      failureCount += chunk.length;
+      logger.warn('Envoi push groupé échoué ; notifications internes conservées.', { message: error.message });
     }
   }
+  return { successCount, failureCount };
 };
 
 module.exports = { sendPushNotification, sendPushToMany };
