@@ -63,16 +63,23 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+let lastCompletionAt = 0
+
 /**
  * Appel simple avec fallback fournisseur. Les erreurs permanentes (clé invalide,
  * modèle inconnu, requête invalide) ne sont pas répétées inutilement.
  * Les quotas et indisponibilités temporaires utilisent un backoff exponentiel.
  */
-async function completeWithFallback({ messages, jsonMode = false, maxTokens = 1200 }) {
+async function completeWithFallback({ messages, jsonMode = false, maxTokens = 1200, minIntervalMs = 0 }) {
   let lastError
   for (const provider of PROVIDERS) {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
+        if (minIntervalMs > 0) {
+          const wait = Math.max(0, minIntervalMs - (Date.now() - lastCompletionAt))
+          if (wait > 0) await sleep(wait)
+        }
+        lastCompletionAt = Date.now()
         const response = await provider.client.chat.completions.create({
           model: provider.model,
           max_tokens: maxTokens,
