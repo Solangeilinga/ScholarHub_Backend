@@ -1,6 +1,6 @@
-const axios = require('axios')
 const cheerio = require('cheerio')
 const logger = require('../../utils/logger')
+const { fetchCleanText } = require('./services/page-fetcher')
 
 class BaseScraper {
   constructor(name, baseUrl) {
@@ -10,17 +10,10 @@ class BaseScraper {
 
   async fetchPage(url) {
     try {
-      const response = await axios.get(url, {
-        timeout: 15000,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
-        },
-      })
-      return cheerio.load(response.data)
-    } catch (e) {
-      logger.error(`[${this.name}] Erreur fetch ${url}: ${e.message}`)
+      const page = await fetchCleanText(url, { maxChars: 50000 })
+      return page?.html$ || null
+    } catch (error) {
+      logger.warn(`[${this.name}] Source indisponible ${url}: ${error.message}`)
       return null
     }
   }
