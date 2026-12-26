@@ -5,12 +5,13 @@ const http = require('http')
 const https = require('https')
 const net = require('net')
 const logger = require('../../../utils/logger')
+const { extractText, getDocumentProxy } = require('unpdf')
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36'
 
 const MAX_REDIRECTS = 5
-const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+const MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 const ALLOWED_PORTS = new Set(['', '80', '443'])
 
 // Balises qui ne contiennent jamais d'information utile sur une bourse
@@ -138,13 +139,12 @@ async function requestPage(initialUrl) {
           maxRedirects: 0,
           maxContentLength: MAX_RESPONSE_BYTES,
           maxBodyLength: MAX_RESPONSE_BYTES,
-          responseType: 'text',
-          responseEncoding: 'utf8',
+          responseType: 'arraybuffer',
           httpAgent: validated.url.protocol === 'http:' ? agent : undefined,
           httpsAgent: validated.url.protocol === 'https:' ? agent : undefined,
           headers: {
             'User-Agent': USER_AGENT,
-            'Accept': 'text/html,application/xhtml+xml,text/plain;q=0.9',
+            'Accept': 'text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9,*/*;q=0.8',
             'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
           },
           validateStatus: (status) => (status >= 200 && status < 300) || [301, 302, 303, 307, 308].includes(status),
@@ -181,11 +181,20 @@ async function requestPage(initialUrl) {
       continue
     }
 
-    const contentType = String(response.headers['content-type'] || '').toLowerCase()
+    const contentType = String(response.headers['content-type'] || '')
+      .split(';')[0].trim().toLowerCase()
+    const data = Buffer.isBuffer(response.data) ? response.data : Buffer.from(response.data || '')
+    const hasPdfSignature = data.subarray(0, 1024).includes(Buffer.from('%PDF-'))
+    const isPdf = contentType === 'application/pdf' || hasPdfSignature
+
+    if (isPdf) {
+      return { data, contentType: 'application/pdf', url: validated.url.toString() }
+    }
+
     if (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml') && !contentType.includes('text/plain')) {
       throw new Error(`Type de contenu non pris en charge: ${contentType || 'inconnu'}`)
     }
-    return response.data
+    return { data: data.toString('utf8'), contentType, url: validated.url.toString() }
   }
 
   throw new Error('Trop de redirections')
@@ -195,10 +204,40 @@ async function requestPage(initialUrl) {
  * Récupère une page et retourne un texte propre exploitable par un LLM.
  * Chaque URL et chaque redirection sont contrôlées avant la connexion.
  */
+async function extractPdfText(buffer, maxChars) {
+  const pdf = await getDocumentProxy(new Uint8Array(buffer))
+  try {
+    if (pdf.numPages > 40) {
+      throw new Error(`PDF trop volumineux en nombre de pages (${pdf.numPages}; maximum 40)`)
+    }
+
+    const result = await extractText(pdf, { mergePages: true })
+    const text = String(result.text || '')
+      .replace(/\u0000/g, '')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+
+    if (text.length < 120) {
+      throw new Error('PDF sans texte exploitable (document scanné ou vide ; OCR non pris en charge)')
+    }
+
+    return text.slice(0, maxChars)
+  } finally {
+    if (typeof pdf.destroy === 'function') await pdf.destroy()
+  }
+}
+
 async function fetchCleanText(url, { maxChars = 12000, onError } = {}) {
   try {
-    const data = await requestPage(url)
-    const $ = cheerio.load(data)
+    const response = await requestPage(url)
+
+    if (response.contentType === 'application/pdf') {
+      const text = await extractPdfText(response.data, maxChars)
+      return { title: '', text, html$: null, isPdf: true, contentType: response.contentType }
+    }
+
+    const $ = cheerio.load(response.data)
     NOISE_SELECTORS.forEach((sel) => $(sel).remove())
 
     const pageTitle = $('title').first().text().trim()
@@ -216,7 +255,7 @@ async function fetchCleanText(url, { maxChars = 12000, onError } = {}) {
     if (!text) text = $('body').text().replace(/\s+/g, ' ').trim()
 
     const fullText = `${h1 || pageTitle}\n\n${text}`.slice(0, maxChars)
-    return { title: h1 || pageTitle, text: fullText, html$: $ }
+    return { title: h1 || pageTitle, text: fullText, html$: $, isPdf: false, contentType: response.contentType }
   } catch (e) {
     const failure = { message: e.message, code: e.code || null, status: e.response?.status || (/^HTTP (\d{3})$/.exec(e.message)?.[1] ? Number(/^HTTP (\d{3})$/.exec(e.message)[1]) : null) }
     logger.warn(`[page-fetcher] Page inaccessible (${failure.status || failure.code || 'erreur'}): ${url} — ${failure.message}`)
