@@ -48,7 +48,7 @@ function extractRetryDelayMs(error, attempt) {
   const retryAfter = headers['retry-after'] || headers['Retry-After']
   if (retryAfter && Number.isFinite(Number(retryAfter))) return Math.min(60000, Math.ceil(Number(retryAfter) * 1000))
   const message = error?.message || ''
-  const match = /try again in ([\\d.]+)s/i.exec(message)
+  const match = /try again in ([\d.]+)s/i.exec(message)
   if (match) return Math.min(60000, Math.ceil(parseFloat(match[1]) * 1000) + 500)
   return Math.min(30000, 1500 * (2 ** attempt))
 }
