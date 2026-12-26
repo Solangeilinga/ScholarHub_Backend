@@ -12,7 +12,6 @@ class Scholars4DevScraper extends BaseScraper {
 
     const urls = [
       `${this.baseUrl}/category/scholarship-by-region/africa-scholarships/`,
-      `${this.baseUrl}/category/scholarship-by-region/africa-scholarships/page/2/`,
     ]
 
     for (const url of urls) {
