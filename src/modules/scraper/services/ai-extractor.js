@@ -58,6 +58,7 @@ async function extractScholarship({ url, pageTitle, text }) {
   try {
     const parsed = await completeWithFallback({
       jsonMode: true,
+      minIntervalMs: Math.max(0, Number.parseInt(process.env.SCRAPER_LLM_MIN_INTERVAL_MS || '6000', 10) || 0),
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         {
