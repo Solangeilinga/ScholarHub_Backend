@@ -377,7 +377,7 @@ const executeScraping = async () => {
       // les pages de contexte institutionnelles explicitement déclarées par le scraper.
       let extractionText = officialPage.text
       if (typeof candidate.contextNotes === 'string' && candidate.contextNotes.trim()) {
-        extractionText += `\\n\\n[Précisions de la source officielle]\\n${candidate.contextNotes.trim()}`
+        extractionText += `\n\n[Précisions de la source officielle]\n${candidate.contextNotes.trim()}`
       }
       for (const contextUrl of (Array.isArray(candidate.contextUrls) ? candidate.contextUrls : [])) {
         if (!isTrustedOfficialDomain(contextUrl) && !isPotentialInstitutionalDomain(contextUrl)) continue
