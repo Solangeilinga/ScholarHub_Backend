@@ -2,8 +2,6 @@ const prisma = require('../../config/db')
 const logger = require('../../utils/logger')
 
 const Scholars4DevScraper = require('./scrapers/scholars4dev')
-const AfterSchoolAfricaScraper = require('./scrapers/afterschoolafrica')
-const AfriCarrieresScraper = require('./scrapers/afri-carrieres')
 const GreatyopScraper = require('./scrapers/greatyop')
 const OpportunitiesForAfricansScraper = require('./scrapers/opportunitiesforafricans')
 
@@ -13,23 +11,18 @@ const { extractScholarship } = require('./services/ai-extractor')
 const { hasProvider: hasAiProvider } = require('../../utils/llm')
 const { ALL_AFRICAN_COUNTRY_CODES } = require('./services/constants')
 
-// OpportunityDesk (404 — page supprimée), ScholarshipDB et DAAD (teaser page,
-// 403 — bloquent maintenant les bots) sont retirés de la liste active.
-// Remplacés avantageusement par Afri-Carrières/Greatyop/OpportunitiesForAfricans
-// qui à eux trois ramènent largement plus de volume. DAAD garde son fichier
-// (à retravailler plus tard sur leur vraie base de données, cf. discussion).
+// Les sources qui renvoient actuellement des 403 de façon systématique sont
+// temporairement désactivées. Elles ne sont pas contournées : la découverte
+// Web prend le relais lorsque le fournisseur de recherche est disponible.
 const LISTING_SCRAPERS = [
-  new AfterSchoolAfricaScraper(),
   new Scholars4DevScraper(),
-  new AfriCarrieresScraper(),
   new GreatyopScraper(),
   new OpportunitiesForAfricansScraper(),
 ]
 
-// Nombre de pages traitées en parallèle (fetch + appel IA) — volontairement
-// bas car le tier gratuit Groq limite à 12000 tokens/minute ; à 2 en parallèle
-// on reste sous la limite même avec le retry-backoff du module llm.js.
-const CONCURRENCY = 2
+// Une seule extraction IA à la fois : évite les pics de requêtes et les 429
+// sur les quotas partagés des fournisseurs gratuits.
+const CONCURRENCY = 1
 // Sécurité anti-emballement : plafond de candidats traités par exécution.
 const configuredMaxCandidates = Number.parseInt(process.env.SCRAPER_MAX_CANDIDATES || '150', 10)
 const MAX_CANDIDATES_PER_RUN = Number.isFinite(configuredMaxCandidates)
@@ -319,10 +312,19 @@ const executeScraping = async () => {
     notAScholarship: 0,
     duplicates: 0,
     errors: 0,
+    unavailablePages: 0,
   }
 
   // Les annonces PENDING issues du scraper sont conservées pour la revue humaine.
   // Ne jamais les rejeter automatiquement au lancement suivant.
+
+  const recordFetchFailure = (failure) => {
+    const status = failure?.status
+    const permanent = [401, 403, 404, 410, 412].includes(status)
+      || /CERTIFICATE|UNABLE_TO_VERIFY|Type de contenu non pris en charge/i.test(failure?.message || '')
+    if (permanent) results.unavailablePages++
+    else results.errors++
+  }
 
   const candidates = await collectCandidateLinks()
   results.candidatesFound = candidates.length
@@ -343,11 +345,8 @@ const executeScraping = async () => {
   await runWithConcurrency(toProcess, async (candidate) => {
     let reservedScholarship = null
     try {
-      const page = await fetchCleanText(candidate.link)
-      if (!page) {
-        results.errors++
-        return
-      }
+      const page = await fetchCleanText(candidate.link, { onError: recordFetchFailure })
+      if (!page) return
 
       // La page d'un agrégateur sert à découvrir l'annonce, pas à faire autorité.
       // L'extraction est réalisée depuis le lien de candidature hébergé sur un domaine officiel.
@@ -361,10 +360,10 @@ const executeScraping = async () => {
 
       const officialPage = officialApplicationUrl === candidate.link
         ? page
-        : await fetchCleanText(officialApplicationUrl)
+        : await fetchCleanText(officialApplicationUrl, { onError: recordFetchFailure })
 
       if (!officialPage || !officialPage.text || officialPage.text.length < 200) {
-        results.errors++
+        if (officialPage) results.errors++ // page récupérée mais contenu inexploitable
         logger.warn(`[scraper.service] Page officielle inaccessible ou insuffisante : ${officialApplicationUrl}`)
         return
       }
@@ -488,7 +487,8 @@ const executeScraping = async () => {
     `✅ Scraping IA terminé — Candidats: ${results.candidatesFound}, Déjà connus: ${results.alreadyKnown}, ` +
     `Analysés: ${results.processed}, Insérés: ${results.inserted}, Publiés automatiquement: ${results.autoPublished}, ` +
     `Ignorées (fiabilité insuffisante): ${results.ignoredUnreliable}, ` +
-    `Non-bourses: ${results.notAScholarship}, Doublons: ${results.duplicates}, Erreurs: ${results.errors}`
+    `Non-bourses: ${results.notAScholarship}, Doublons: ${results.duplicates}, ` +
+    `Pages inaccessibles: ${results.unavailablePages}, Erreurs techniques: ${results.errors}`
   )
   return results
 }
