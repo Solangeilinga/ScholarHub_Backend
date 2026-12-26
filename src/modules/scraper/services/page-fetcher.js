@@ -218,7 +218,7 @@ async function fetchCleanText(url, { maxChars = 12000, onError } = {}) {
     const fullText = `${h1 || pageTitle}\n\n${text}`.slice(0, maxChars)
     return { title: h1 || pageTitle, text: fullText, html$: $ }
   } catch (e) {
-    const failure = { message: e.message, code: e.code || null, status: e.response?.status || (/^HTTP (\\d{3})$/.exec(e.message)?.[1] ? Number(/^HTTP (\\d{3})$/.exec(e.message)[1]) : null) }
+    const failure = { message: e.message, code: e.code || null, status: e.response?.status || (/^HTTP (\d{3})$/.exec(e.message)?.[1] ? Number(/^HTTP (\d{3})$/.exec(e.message)[1]) : null) }
     logger.warn(`[page-fetcher] Page inaccessible (${failure.status || failure.code || 'erreur'}): ${url} — ${failure.message}`)
     if (typeof onError === 'function') onError(failure)
     return null
