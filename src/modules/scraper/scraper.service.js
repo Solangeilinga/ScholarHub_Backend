@@ -325,7 +325,7 @@ const executeScraping = async () => {
   const recordFetchFailure = (failure) => {
     const status = failure?.status
     const permanent = [401, 403, 404, 410, 412].includes(status)
-      || /CERTIFICATE|UNABLE_TO_VERIFY|Type de contenu non pris en charge/i.test(failure?.message || '')
+      || /CERTIFICATE|UNABLE_TO_VERIFY|Type de contenu non pris en charge|PDF sans texte exploitable|PDF trop volumineux/i.test(failure?.message || '')
     if (permanent) results.unavailablePages++
     else results.errors++
   }
