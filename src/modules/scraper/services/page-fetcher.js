@@ -125,28 +125,52 @@ async function requestPage(initialUrl) {
 
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
     const validated = await validateAndResolveUrl(currentUrl)
-    const agent = createPinnedAgent(validated.url.protocol, validated.address, validated.family)
     let response
+    let lastError
 
-    try {
-      response = await axios.get(validated.url.toString(), {
-        timeout: 20000,
-        maxRedirects: 0,
-        maxContentLength: MAX_RESPONSE_BYTES,
-        maxBodyLength: MAX_RESPONSE_BYTES,
-        responseType: 'text',
-        responseEncoding: 'utf8',
-        httpAgent: validated.url.protocol === 'http:' ? agent : undefined,
-        httpsAgent: validated.url.protocol === 'https:' ? agent : undefined,
-        headers: {
-          'User-Agent': USER_AGENT,
-          'Accept': 'text/html,application/xhtml+xml,text/plain;q=0.9',
-          'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
-        },
-        validateStatus: (status) => (status >= 200 && status < 300) || [301, 302, 303, 307, 308].includes(status),
-      })
-    } finally {
-      agent.destroy()
+    // On ne réessaie que les erreurs temporaires. Les 401/403/404, les refus
+    // d'accès et les erreurs de certificat ne sont jamais contournés.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const agent = createPinnedAgent(validated.url.protocol, validated.address, validated.family)
+      try {
+        response = await axios.get(validated.url.toString(), {
+          timeout: 20000,
+          maxRedirects: 0,
+          maxContentLength: MAX_RESPONSE_BYTES,
+          maxBodyLength: MAX_RESPONSE_BYTES,
+          responseType: 'text',
+          responseEncoding: 'utf8',
+          httpAgent: validated.url.protocol === 'http:' ? agent : undefined,
+          httpsAgent: validated.url.protocol === 'https:' ? agent : undefined,
+          headers: {
+            'User-Agent': USER_AGENT,
+            'Accept': 'text/html,application/xhtml+xml,text/plain;q=0.9',
+            'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
+          },
+          validateStatus: (status) => (status >= 200 && status < 300) || [301, 302, 303, 307, 308].includes(status),
+        })
+        lastError = null
+        break
+      } catch (error) {
+        lastError = error
+        const status = error.response?.status
+        const retryable = [408, 425, 429, 500, 502, 503, 504].includes(status)
+          || ['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'ECONNREFUSED'].includes(error.code)
+        if (!retryable || attempt === 2) break
+        const retryAfter = Number(error.response?.headers?.['retry-after'])
+        const delay = Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(30000, retryAfter * 1000)
+          : Math.min(8000, 1000 * (2 ** attempt))
+        await new Promise((resolve) => setTimeout(resolve, delay))
+      } finally {
+        agent.destroy()
+      }
+    }
+
+    if (lastError) {
+      const status = lastError.response?.status
+      const reason = status ? `HTTP ${status}` : (lastError.code || lastError.message)
+      throw new Error(reason)
     }
 
     if ([301, 302, 303, 307, 308].includes(response.status)) {
@@ -159,7 +183,7 @@ async function requestPage(initialUrl) {
 
     const contentType = String(response.headers['content-type'] || '').toLowerCase()
     if (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml') && !contentType.includes('text/plain')) {
-      throw new Error('Type de contenu non autorisé')
+      throw new Error(`Type de contenu non pris en charge: ${contentType || 'inconnu'}`)
     }
     return response.data
   }
@@ -171,7 +195,7 @@ async function requestPage(initialUrl) {
  * Récupère une page et retourne un texte propre exploitable par un LLM.
  * Chaque URL et chaque redirection sont contrôlées avant la connexion.
  */
-async function fetchCleanText(url, { maxChars = 12000 } = {}) {
+async function fetchCleanText(url, { maxChars = 12000, onError } = {}) {
   try {
     const data = await requestPage(url)
     const $ = cheerio.load(data)
@@ -194,7 +218,9 @@ async function fetchCleanText(url, { maxChars = 12000 } = {}) {
     const fullText = `${h1 || pageTitle}\n\n${text}`.slice(0, maxChars)
     return { title: h1 || pageTitle, text: fullText, html$: $ }
   } catch (e) {
-    logger.warn(`[page-fetcher] Échec fetch sécurisé ${url}: ${e.message}`)
+    const failure = { message: e.message, code: e.code || null, status: e.response?.status || (/^HTTP (\\d{3})$/.exec(e.message)?.[1] ? Number(/^HTTP (\\d{3})$/.exec(e.message)[1]) : null) }
+    logger.warn(`[page-fetcher] Page inaccessible (${failure.status || failure.code || 'erreur'}): ${url} — ${failure.message}`)
+    if (typeof onError === 'function') onError(failure)
     return null
   }
 }
