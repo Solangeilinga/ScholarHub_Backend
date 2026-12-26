@@ -4,6 +4,7 @@ const logger = require('../../utils/logger')
 const Scholars4DevScraper = require('./scrapers/scholars4dev')
 const GreatyopScraper = require('./scrapers/greatyop')
 const OpportunitiesForAfricansScraper = require('./scrapers/opportunitiesforafricans')
+const AucMastercardScraper = require('./scrapers/auc-mastercard')
 
 const { discoverCandidates } = require('./services/google-discovery')
 const { fetchCleanText } = require('./services/page-fetcher')
@@ -18,6 +19,7 @@ const LISTING_SCRAPERS = [
   new Scholars4DevScraper(),
   new GreatyopScraper(),
   new OpportunitiesForAfricansScraper(),
+  new AucMastercardScraper(),
 ]
 
 // Une seule extraction IA à la fois : évite les pics de requêtes et les 429
@@ -187,7 +189,7 @@ function expandCountries(countries) {
 const TRUSTED_SOURCE_DOMAINS = [
   'campusfrance.org', 'diplomatie.gouv.fr', 'erasmus-plus.ec.europa.eu',
   'daad.de', 'chevening.org', 'mastercardfdn.org', 'au.int', 'auf.org',
-  'u-paris.fr',
+  'u-paris.fr', 'aucegypt.edu',
   // Les agrégateurs ci-dessous servent uniquement à découvrir des annonces.
   // Ils ne sont pas les organismes financeurs et ne suffisent donc pas à autoriser
   // une publication automatique. Une annonce doit provenir d'un domaine officiel.
@@ -368,10 +370,22 @@ const executeScraping = async () => {
         return
       }
 
+      // Certaines institutions publient les détails de la bourse et les dates
+      // de candidature sur des pages officielles distinctes. On ajoute uniquement
+      // les pages de contexte institutionnelles explicitement déclarées par le scraper.
+      let extractionText = officialPage.text
+      for (const contextUrl of (Array.isArray(candidate.contextUrls) ? candidate.contextUrls : [])) {
+        if (!isTrustedOfficialDomain(contextUrl) && !isPotentialInstitutionalDomain(contextUrl)) continue
+        const contextPage = await fetchCleanText(contextUrl, { onError: recordFetchFailure })
+        if (contextPage?.text) {
+          extractionText += `\n\n[Informations complémentaires — ${contextUrl}]\n${contextPage.text}`
+        }
+      }
+
       const extracted = await extractScholarship({
         url: officialApplicationUrl,
         pageTitle: officialPage.title || candidate.title,
-        text: officialPage.text,
+        text: extractionText.slice(0, 24000),
       })
 
       results.processed++
