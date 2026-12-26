@@ -208,14 +208,14 @@ function isPotentialInstitutionalDomain(url) {
   try {
     const parsed = new URL(url)
     if (parsed.protocol !== 'https:') return false
-    const host = parsed.hostname.toLowerCase().replace(/^www\\./, '')
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
     if (isTrustedOfficialDomain(url)) return true
     // Les signaux institutionnels permettent une revue humaine, pas une autopublication.
-    return /(^|\\.)(edu|ac)(\\.[a-z]{2,})?$/i.test(host)
-      || /(^|\\.)(edu\\.[a-z]{2}|ac\\.[a-z]{2})$/i.test(host)
+    return /(^|\.)(edu|ac)(\.[a-z]{2,})?$/i.test(host)
+      || /(^|\.)(edu\.[a-z]{2}|ac\.[a-z]{2})$/i.test(host)
       || /(^|[.-])(univ|universite|university|universidad|college|institute|institut)([.-]|$)/i.test(host)
-      || /\\.gouv\\.[a-z]{2,}$/i.test(host)
-      || /(^|\\.)gov\\.[a-z]{2,}$/i.test(host)
+      || /\.gouv\.[a-z]{2,}$/i.test(host)
+      || /(^|\.)gov\.[a-z]{2,}$/i.test(host)
   } catch {
     return false
   }
@@ -247,7 +247,7 @@ function findOfficialApplicationUrl(candidateUrl, html$) {
 
     try {
       const target = new URL(anchor.attr('href'), candidateUrl)
-      const host = target.hostname.toLowerCase().replace(/^www\\./, '')
+      const host = target.hostname.toLowerCase().replace(/^www\./, '')
       if (target.protocol !== 'https:' || rejectedHosts.some((domain) => host === domain || host.endsWith('.' + domain))) return
       const trusted = isTrustedOfficialDomain(target.toString())
       const institutional = isPotentialInstitutionalDomain(target.toString())
