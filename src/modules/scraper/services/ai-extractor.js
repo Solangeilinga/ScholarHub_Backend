@@ -123,7 +123,7 @@ async function extractScholarship({ url, pageTitle, text }) {
     }
   } catch (e) {
     logger.warn(`[ai-extractor] Échec extraction ${url}: ${e.message}`)
-    return null
+    throw e
   }
 }
 
