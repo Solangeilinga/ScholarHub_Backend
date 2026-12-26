@@ -7,13 +7,13 @@ const logger = require('./logger')
 // Module partagé entre l'extracteur IA du scraping et le chatbot ScholarBot.
 const PROVIDERS = [
   process.env.GROQ_API_KEY && {
-    name: 'Groq (Llama 3.3 70B)',
-    model: 'llama-3.3-70b-versatile',
+    name: 'Groq',
+    model: process.env.GROQ_MODEL || 'qwen/qwen3.8-27b',
     client: new OpenAI({ apiKey: process.env.GROQ_API_KEY, baseURL: 'https://api.groq.com/openai/v1' }),
   },
   process.env.GEMINI_API_KEY && {
     name: 'Gemini 2.5 Flash',
-    model: 'gemini-2.5-flash',
+    model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     client: new OpenAI({
       apiKey: process.env.GEMINI_API_KEY,
       baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
@@ -43,26 +43,43 @@ function parseJsonLoose(raw) {
  * Extrait un délai d'attente suggéré depuis un message d'erreur de rate-limit
  * Groq (ex: "Please try again in 4.535s"), sinon retourne un délai par défaut.
  */
-function extractRetryDelayMs(message, fallbackMs) {
-  const match = /try again in ([\d.]+)s/i.exec(message || '')
-  return match ? Math.ceil(parseFloat(match[1]) * 1000) + 300 : fallbackMs
+function extractRetryDelayMs(error, attempt) {
+  const headers = error?.headers || error?.response?.headers || {}
+  const retryAfter = headers['retry-after'] || headers['Retry-After']
+  if (retryAfter && Number.isFinite(Number(retryAfter))) return Math.min(60000, Math.ceil(Number(retryAfter) * 1000))
+  const message = error?.message || ''
+  const match = /try again in ([\d.]+)s/i.exec(message)
+  if (match) return Math.min(60000, Math.ceil(parseFloat(match[1]) * 1000) + 500)
+  return Math.min(30000, 1500 * (2 ** attempt))
 }
 
-function isRateLimitError(e) {
-  return e?.status === 429 || /rate limit/i.test(e?.message || '')
+function isRetryableError(error) {
+  const status = error?.status || error?.response?.status
+  return status === 408 || status === 425 || status === 429 || status >= 500
+    || ['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'ECONNREFUSED'].includes(error?.code)
 }
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+let lastCompletionAt = 0
 
 /**
- * Appel simple (une seule réponse, pas de tool-calling), avec fallback
- * automatique d'un provider à l'autre en cas d'échec.
- * Sur une erreur 429 (rate limit), on réessaie d'abord le MÊME provider après
- * un court délai (c'est transitoire), avant de passer au suivant.
+ * Appel simple avec fallback fournisseur. Les erreurs permanentes (clé invalide,
+ * modèle inconnu, requête invalide) ne sont pas répétées inutilement.
+ * Les quotas et indisponibilités temporaires utilisent un backoff exponentiel.
  */
-async function completeWithFallback({ messages, jsonMode = false, maxTokens = 1200 }) {
+async function completeWithFallback({ messages, jsonMode = false, maxTokens = 1200, minIntervalMs = 0 }) {
   let lastError
   for (const provider of PROVIDERS) {
-    for (let attempt = 0; attempt <= 1; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
+        if (minIntervalMs > 0) {
+          const wait = Math.max(0, minIntervalMs - (Date.now() - lastCompletionAt))
+          if (wait > 0) await sleep(wait)
+        }
+        lastCompletionAt = Date.now()
         const response = await provider.client.chat.completions.create({
           model: provider.model,
           max_tokens: maxTokens,
@@ -70,18 +87,19 @@ async function completeWithFallback({ messages, jsonMode = false, maxTokens = 12
           ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
           messages,
         })
-        const content = response.choices[0].message.content
+        const content = response.choices?.[0]?.message?.content
+        if (!content) throw new Error('Réponse IA vide')
         return jsonMode ? parseJsonLoose(content) : content
-      } catch (e) {
-        lastError = e
-        if (attempt === 0 && isRateLimitError(e)) {
-          const delay = extractRetryDelayMs(e.message, 3000)
-          logger.warn(`[llm] ${provider.name} rate-limited, nouvel essai dans ${delay}ms...`)
-          await new Promise((r) => setTimeout(r, delay))
-          continue
+      } catch (error) {
+        lastError = error
+        const status = error?.status || error?.response?.status
+        if (!isRetryableError(error) || attempt === 2) {
+          logger.warn(`[llm] ${provider.name} (${provider.model}) indisponible (HTTP ${status || error.code || 'inconnu'}): ${error.message}; bascule fournisseur.`)
+          break
         }
-        logger.warn(`[llm] ${provider.name} a échoué (${e.message}), essai du provider suivant...`)
-        break
+        const delay = extractRetryDelayMs(error, attempt)
+        logger.warn(`[llm] ${provider.name} limité/indisponible (HTTP ${status || 'réseau'}), nouvel essai dans ${delay}ms.`)
+        await sleep(delay)
       }
     }
   }

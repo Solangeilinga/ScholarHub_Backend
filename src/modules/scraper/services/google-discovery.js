@@ -86,23 +86,17 @@ async function discoverWithBrave(apiKey, queries) {
     if (requestsMade >= maxRequests) break
 
     for (let page = 0; page < pagesPerQuery && requestsMade < maxRequests; page++) {
+      requestsMade++ // chaque tentative consomme le budget, même en cas d'erreur HTTP
       try {
         const { data } = await axios.get(BRAVE_ENDPOINT, {
           // La langue suit la requête : français, portugais ou anglais.
           // Aucun pays n'est forcé : les requêtes ciblent explicitement plusieurs régions.
-          params: {
-            q: query,
-            count: 20,
-            offset: page,
-            search_lang: /(bolsas|estudo|estudantes)/i.test(query) ? 'pt'
-              : /(bourse|étudiants|études|appel|université|gouvernementale|candidature|bourses)/i.test(query) ? 'fr'
-                : 'en',
-          },
+          // Laisser Brave détecter la langue évite les 422 liés aux paramètres
+          // de langue non acceptés pour certaines requêtes multilingues.
+          params: { q: query, count: 20, offset: page },
           headers: { 'X-Subscription-Token': apiKey },
           timeout: 15000,
         })
-        requestsMade++
-
         for (const item of data.web?.results || []) {
           const candidate = toCandidate(item, 'brave-discovery')
           if (candidate) candidates.push(candidate)
@@ -111,7 +105,8 @@ async function discoverWithBrave(apiKey, queries) {
         if (!data.query?.more_results_available || !(data.web?.results || []).length) break
         await new Promise((resolve) => setTimeout(resolve, 350))
       } catch (error) {
-        logger.warn(`[web-discovery] Erreur Brave page ${page + 1} "${query}": ${error.response?.status || ''} ${error.message}`)
+        const detail = error.response?.data?.error?.message || error.response?.data?.message || JSON.stringify(error.response?.data || {}).slice(0, 400)
+        logger.warn(`[web-discovery] Erreur Brave HTTP ${error.response?.status || 'réseau'} page ${page + 1} "${query}": ${detail || error.message}`)
         break
       }
     }
