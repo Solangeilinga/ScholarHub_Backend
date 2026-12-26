@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'src/modules/scraper/**'
+      - 'scripts/test-pdf-extraction.js'
       - 'src/utils/llm.js'
       - 'src/modules/auth/**'
       - 'prisma/schema.prisma'
@@ -14,6 +15,7 @@ on:
     branches: [main]
     paths:
       - 'src/modules/scraper/**'
+      - 'scripts/test-pdf-extraction.js'
       - 'src/utils/llm.js'
       - 'src/modules/auth/**'
       - 'prisma/schema.prisma'
