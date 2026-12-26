@@ -8,12 +8,12 @@ const logger = require('./logger')
 const PROVIDERS = [
   process.env.GROQ_API_KEY && {
     name: 'Groq',
-    model: process.env.GROQ_MODEL || 'openai/gpt-oss-20b',
+    model: process.env.GROQ_MODEL || 'qwen/qwen3.8-27b',
     client: new OpenAI({ apiKey: process.env.GROQ_API_KEY, baseURL: 'https://api.groq.com/openai/v1' }),
   },
   process.env.GEMINI_API_KEY && {
     name: 'Gemini 2.5 Flash',
-    model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     client: new OpenAI({
       apiKey: process.env.GEMINI_API_KEY,
       baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
