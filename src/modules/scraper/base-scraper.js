@@ -1,4 +1,3 @@
-const cheerio = require('cheerio')
 const logger = require('../../utils/logger')
 const { fetchCleanText } = require('./services/page-fetcher')
 
