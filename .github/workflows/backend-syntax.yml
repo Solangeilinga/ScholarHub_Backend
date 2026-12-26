@@ -40,7 +40,7 @@ jobs:
           node --check src/modules/scraper/services/google-discovery.js
           node --check src/modules/scraper/services/page-fetcher.js
           node --check src/modules/scraper/scrapers/mauritius-africa.js
-          node -e "const pdf = require('unpdf'); if (typeof pdf.getDocumentProxy !== 'function' || typeof pdf.extractText !== 'function') process.exit(1)"
+          node scripts/test-pdf-extraction.js
           node --check src/modules/scraper/base-scraper.js
           node --check src/modules/scraper/scrapers/scholars4dev.js
           node --check src/utils/llm.js
