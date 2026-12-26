@@ -6,7 +6,6 @@ on:
     paths:
       - 'src/modules/scraper/**'
       - 'src/utils/llm.js'
-      - 'src/utils/llm.js'
       - 'src/modules/auth/**'
       - 'prisma/schema.prisma'
       - 'prisma/migrations/**'
@@ -41,6 +40,7 @@ jobs:
           node --check src/modules/scraper/services/google-discovery.js
           node --check src/modules/scraper/services/page-fetcher.js
           node --check src/modules/scraper/base-scraper.js
+          node --check src/modules/scraper/scrapers/scholars4dev.js
           node --check src/utils/llm.js
           node --check src/modules/scraper/services/ai-extractor.js
           node --check src/modules/auth/auth.service.js
