@@ -242,7 +242,7 @@ function findOfficialApplicationUrl(candidateUrl, html$) {
   html$('a[href]').each((_, element) => {
     const anchor = html$(element)
     const label = [anchor.text(), anchor.attr('title'), anchor.attr('aria-label'), anchor.attr('href')]
-      .filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim()
+      .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
     if (!applicationTerms.test(label)) return
 
     try {
