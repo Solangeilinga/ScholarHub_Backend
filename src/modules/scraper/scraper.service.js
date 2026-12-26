@@ -5,6 +5,7 @@ const Scholars4DevScraper = require('./scrapers/scholars4dev')
 const GreatyopScraper = require('./scrapers/greatyop')
 const OpportunitiesForAfricansScraper = require('./scrapers/opportunitiesforafricans')
 const AucMastercardScraper = require('./scrapers/auc-mastercard')
+const MauritiusAfricaScholarshipScraper = require('./scrapers/mauritius-africa')
 
 const { discoverCandidates } = require('./services/google-discovery')
 const { fetchCleanText } = require('./services/page-fetcher')
@@ -20,6 +21,7 @@ const LISTING_SCRAPERS = [
   new GreatyopScraper(),
   new OpportunitiesForAfricansScraper(),
   new AucMastercardScraper(),
+  new MauritiusAfricaScholarshipScraper(),
 ]
 
 // Une seule extraction IA à la fois : évite les pics de requêtes et les 429
@@ -189,7 +191,7 @@ function expandCountries(countries) {
 const TRUSTED_SOURCE_DOMAINS = [
   'campusfrance.org', 'diplomatie.gouv.fr', 'erasmus-plus.ec.europa.eu',
   'daad.de', 'chevening.org', 'mastercardfdn.org', 'au.int', 'auf.org',
-  'u-paris.fr', 'aucegypt.edu',
+  'u-paris.fr', 'aucegypt.edu', 'hec.mu', 'govmu.org',
   // Les agrégateurs ci-dessous servent uniquement à découvrir des annonces.
   // Ils ne sont pas les organismes financeurs et ne suffisent donc pas à autoriser
   // une publication automatique. Une annonce doit provenir d'un domaine officiel.
@@ -374,6 +376,9 @@ const executeScraping = async () => {
       // de candidature sur des pages officielles distinctes. On ajoute uniquement
       // les pages de contexte institutionnelles explicitement déclarées par le scraper.
       let extractionText = officialPage.text
+      if (typeof candidate.contextNotes === 'string' && candidate.contextNotes.trim()) {
+        extractionText += `\\n\\n[Précisions de la source officielle]\\n${candidate.contextNotes.trim()}`
+      }
       for (const contextUrl of (Array.isArray(candidate.contextUrls) ? candidate.contextUrls : [])) {
         if (!isTrustedOfficialDomain(contextUrl) && !isPotentialInstitutionalDomain(contextUrl)) continue
         const contextPage = await fetchCleanText(contextUrl, { onError: recordFetchFailure })
@@ -417,7 +422,8 @@ const executeScraping = async () => {
 
       // Publication automatique uniquement pour les domaines déjà vérifiés
       // et les annonces dont toutes les informations essentielles sont explicites.
-      const canAutoPublish = officialSource.trusted
+      const canAutoPublish = !candidate.forceReview
+        && officialSource.trusted
         && confidenceScore >= 0.85
         && sourceTrust === 'TRUSTED'
         && extractionIsReliable
@@ -451,6 +457,7 @@ const executeScraping = async () => {
       }
 
       const reviewReasons = []
+      if (candidate.forceReview) reviewReasons.push(candidate.reviewNote || 'validation humaine obligatoire')
       if (!officialSource.trusted) reviewReasons.push('nouveau domaine institutionnel à valider')
       if (confidenceScore < 0.85) reviewReasons.push(`confiance IA ${Math.round(confidenceScore * 100)}%`)
       if (!extractionIsReliable) reviewReasons.push('éligibilité ou informations à vérifier')
