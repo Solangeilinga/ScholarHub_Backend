@@ -8,6 +8,7 @@ on:
       - 'scripts/test-pdf-extraction.js'
       - 'src/utils/llm.js'
       - 'src/modules/auth/**'
+      - 'src/modules/scholarships/**'
       - 'prisma/schema.prisma'
       - 'prisma/migrations/**'
       - '.github/workflows/backend-syntax.yml'
@@ -50,6 +51,7 @@ jobs:
           node --check src/modules/auth/auth.service.js
           node --check src/modules/auth/auth.controller.js
           node --check src/modules/auth/auth.routes.js
+          node --check src/modules/scholarships/scholarship.service.js
       - name: Validate Prisma schema
         env:
           DATABASE_URL: postgresql://user:password@localhost:5432/scholarhub
