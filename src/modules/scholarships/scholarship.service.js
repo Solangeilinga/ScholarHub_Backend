@@ -403,7 +403,9 @@ const update = async (id, data) => {
     throw new AppError('Aucune information modifiable à enregistrer.', 400);
   }
   if (safeData.link !== undefined) {
-    safeData.link = normalizeExternalUrl(safeData.link, 'de candidature', true);
+    safeData.link = safeData.link?.trim()
+      ? normalizeExternalUrl(safeData.link, 'de candidature')
+      : '';
   }
   if (safeData.providerLogo !== undefined) {
     safeData.providerLogo = normalizeExternalUrl(safeData.providerLogo, 'du logo');
