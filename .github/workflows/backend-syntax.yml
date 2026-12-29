@@ -8,6 +8,7 @@ on:
       - 'scripts/test-pdf-extraction.js'
       - 'src/utils/llm.js'
       - 'src/modules/auth/**'
+      - 'src/modules/scholarships/**'
       - 'prisma/schema.prisma'
       - 'prisma/migrations/**'
       - '.github/workflows/backend-syntax.yml'
