@@ -94,7 +94,12 @@ async function discoverWithBrave(apiKey, queries) {
           // Laisser Brave détecter la langue évite les 422 liés aux paramètres
           // de langue non acceptés pour certaines requêtes multilingues.
           params: { q: query, count: 20, offset: page },
-          headers: { 'X-Subscription-Token': apiKey },
+          // Brave n'accepte que application/json ou */*. Axios ajoute sinon
+          // un Accept par défaut plus large, rejeté par l'API (HTTP 422).
+          headers: {
+            'X-Subscription-Token': apiKey,
+            Accept: 'application/json',
+          },
           timeout: 15000,
         })
         for (const item of data.web?.results || []) {
