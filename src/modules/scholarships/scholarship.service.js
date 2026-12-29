@@ -315,9 +315,8 @@ const validateScholarshipInput = (data, creating = false) => {
   }
 
   if (creating) {
-    if (!data.title?.trim() || data.title.trim().length < 3 ||
-        !data.description?.trim() || !data.provider?.trim()) {
-      throw new AppError('Le titre, la description et le fournisseur sont obligatoires.', 400);
+    if (!data.title?.trim() || data.title.trim().length < 3 || !data.description?.trim()) {
+      throw new AppError('Le titre et la description sont obligatoires.', 400);
     }
   }
 
@@ -385,7 +384,10 @@ const normalizeExternalUrl = (value, field, required = false) => {
 const create = async (data) => {
   const safeData = pickEditableScholarshipFields(data);
   validateScholarshipInput(safeData, true);
-  safeData.link = normalizeExternalUrl(safeData.link, 'de candidature', true);
+  safeData.provider = safeData.provider?.trim() || 'Non précisé';
+  safeData.link = safeData.link?.trim()
+    ? normalizeExternalUrl(safeData.link, 'de candidature')
+    : '';
   if (safeData.providerLogo !== undefined) {
     safeData.providerLogo = normalizeExternalUrl(safeData.providerLogo, 'du logo');
   }
@@ -399,7 +401,9 @@ const update = async (id, data) => {
     throw new AppError('Aucune information modifiable à enregistrer.', 400);
   }
   if (safeData.link !== undefined) {
-    safeData.link = normalizeExternalUrl(safeData.link, 'de candidature', true);
+    safeData.link = safeData.link?.trim()
+      ? normalizeExternalUrl(safeData.link, 'de candidature')
+      : '';
   }
   if (safeData.providerLogo !== undefined) {
     safeData.providerLogo = normalizeExternalUrl(safeData.providerLogo, 'du logo');
