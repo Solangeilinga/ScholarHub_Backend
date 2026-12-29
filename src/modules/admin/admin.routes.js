@@ -5,16 +5,10 @@ const bcrypt = require('bcryptjs');
 const prisma = require('../../config/db');
 const { authenticate, requireAdmin } = require('../../middlewares/auth.middleware');
 const { AppError } = require('../../middlewares/error.middleware');
-const { sendEmail } = require('../../utils/mailer');
-const authService = require('../auth/auth.service');
 const { fetchCleanText } = require('../scraper/services/page-fetcher');
 const { extractScholarship } = require('../scraper/services/ai-extractor');
 const { ALL_AFRICAN_COUNTRY_CODES } = require('../scraper/services/constants');
 const { hasProvider } = require('../../utils/llm');
-
-const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-}[char]));
 
 const getPagination = (query, defaultLimit = 20) => {
   const parsedPage = Number.parseInt(query.page, 10);
@@ -128,18 +122,6 @@ router.post('/users', accountCreationLimiter, async (req, res, next) => {
       select: { id: true, name: true, email: true, role: true, isVerified: true, createdAt: true },
     });
 
-    await sendEmail({
-      to: user.email,
-      subject: 'Votre compte ScholarHub',
-      html: `
-        <h2>Bienvenue sur ScholarHub, ${escapeHtml(safeName)} !</h2>
-        <p>Un compte ${role === 'ADMIN' ? 'administrateur' : 'utilisateur'} vient d'être créé pour vous sur le panel ScholarHub.</p>
-        <p><strong>Email :</strong> ${escapeHtml(user.email)}<br/>
-        <strong>Mot de passe :</strong> celui qui vous a été communiqué par la personne qui a créé ce compte.</p>
-        <p>Nous vous recommandons de changer ce mot de passe dès votre première connexion.</p>
-      `,
-    });
-
     res.status(201).json({ message: 'Compte créé avec succès', user });
   } catch (error) { next(error); }
 });
@@ -192,15 +174,27 @@ router.patch('/users/:id/role', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-// Envoyer un lien de réinitialisation de mot de passe à un utilisateur
-// (utile pour le support quand un utilisateur est bloqué)
+// Réinitialisation assistée par un administrateur, sans envoi d'email.
+// Le mot de passe temporaire est communiqué une seule fois dans la réponse API.
 router.post('/users/:id/reset-password', passwordResetLimiter, async (req, res, next) => {
   try {
-    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+    const target = await prisma.user.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, email: true },
+    });
     if (!target) throw new AppError('Utilisateur introuvable', 404);
 
-    await authService.forgotPassword(target.email);
-    res.json({ message: `Lien de réinitialisation envoyé à ${target.email}` });
+    const temporaryPassword = `S${require('crypto').randomBytes(18).toString('hex')}a`;
+    const passwordHash = await bcrypt.hash(temporaryPassword, 12);
+    await prisma.user.update({
+      where: { id: target.id },
+      data: { passwordHash, tokenVersion: { increment: 1 }, fcmToken: null },
+    });
+
+    res.json({
+      message: `Mot de passe temporaire : ${temporaryPassword}. Communiquez-le directement à l'utilisateur par un canal sûr.`,
+      temporaryPassword,
+    });
   } catch (error) { next(error); }
 });
 

@@ -2,12 +2,11 @@ const prisma = require('../config/db');
 const { sendPushNotification, sendPushToMany } = require('./firebase');
 
 const createAndSendNotification = async (userId, title, body, type, data = {}) => {
-  // Sauvegarder en base
-  await prisma.notification.create({
+  // La persistance est prioritaire : le push ne doit jamais conditionner la création.
+  const notification = await prisma.notification.create({
     data: { userId, title, body, type, data },
   });
 
-  // Envoyer push si token disponible
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { fcmToken: true, notificationsEnabled: true },
@@ -16,22 +15,22 @@ const createAndSendNotification = async (userId, title, body, type, data = {}) =
   if (user?.fcmToken && user?.notificationsEnabled) {
     await sendPushNotification(user.fcmToken, title, body, data);
   }
+  return notification;
 };
 
 const notifyAllUsers = async (title, body, type, data = {}) => {
   const users = await prisma.user.findMany({
-    where: { notificationsEnabled: true, fcmToken: { not: null } },
+    where: { notificationsEnabled: true },
     select: { id: true, fcmToken: true },
   });
 
-  // Créer notifications en base
+  if (users.length === 0) return;
   await prisma.notification.createMany({
-    data: users.map(u => ({ userId: u.id, title, body, type, data })),
+    data: users.map((user) => ({ userId: user.id, title, body, type, data })),
   });
 
-  // Envoyer push
-  const tokens = users.map(u => u.fcmToken).filter(Boolean);
-  await sendPushToMany(tokens, title, body, data);
+  const tokens = users.map((user) => user.fcmToken).filter(Boolean);
+  if (tokens.length) await sendPushToMany(tokens, title, body, data);
 };
 
 module.exports = { createAndSendNotification, notifyAllUsers };
