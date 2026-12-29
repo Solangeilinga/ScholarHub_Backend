@@ -353,7 +353,7 @@ const executeScraping = async (runId) => {
   }
 
   const toProcess = eligibleCandidates.slice(0, MAX_CANDIDATES_PER_RUN)
-  logger.info(`[scraper.service] ${toProcess.length} nouvelles pages à analyser (sur ${newCandidates.length} candidates, plafond ${MAX_CANDIDATES_PER_RUN})`)
+  logger.info(`[scraper.service] ${toProcess.length} nouvelles pages à analyser (sur ${registeredCandidates.length} candidates, plafond ${MAX_CANDIDATES_PER_RUN})`)
 
   // Annonces déjà en base et réservations de ce run, pour éviter les doublons
   // entre plusieurs URLs même lorsque les titres ne sont pas strictement identiques.
