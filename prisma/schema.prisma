@@ -77,6 +77,7 @@ model Scholarship {
   confidenceScore Float?
   rawExcerpt      String?
   extractionNotes String?
+  extractionEvidence Json?
 
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
@@ -134,6 +135,7 @@ model Notification {
   body      String
   type      NotificationType
   data      Json?
+  idempotencyKey String? @unique
   isRead    Boolean          @default(false)
   createdAt DateTime         @default(now())
 
